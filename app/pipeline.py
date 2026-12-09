@@ -1926,6 +1926,314 @@ def render_fact_video(segments: list[dict], out_path: Path, title: str = "Video 
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+# ---------- NLE Multi-Track Compositing (Cut/Merge + Overlay PIP + Custom Text + ASS) ----------
+
+_NLE_FONT_MAP = {
+    "montserrat": "Montserrat-Bold.ttf",
+    "anton": "Anton-Regular.ttf",
+    "bebas neue": "BebasNeue-Regular.ttf",
+    "oswald": "Oswald-Bold.ttf",
+    "poppins": "Poppins-Bold.ttf",
+    "playfair display": "PlayfairDisplay-Bold.ttf",
+    "bangers": "Bangers-Regular.ttf",
+    "jetbrains mono": "JetBrainsMono-Bold.ttf",
+    "cinzel": "Cinzel-Bold.ttf",
+    "plus jakarta sans": "PlusJakartaSans-Bold.ttf",
+    "inter": "PlusJakartaSans-Bold.ttf",
+}
+
+
+def _resolve_nle_font(font_name: str | None) -> Path:
+    key = (font_name or "").strip().lower()
+    fname = _NLE_FONT_MAP.get(key)
+    if fname:
+        p = FONTS_DIR / fname
+        if p.exists() and p.stat().st_size > 1000:
+            return p
+    for cand in (
+        FONTS_DIR / "DejaVuSans-Bold.ttf",
+        Path("C:/Windows/Fonts/arialbd.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    ):
+        if cand.exists():
+            return cand
+    return FONTS_DIR / "DejaVuSans-Bold.ttf"
+
+
+def _norm_coord(v, default=0.5):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    if f > 1.5:
+        f = f / 100.0
+    return max(0.02, min(0.98, f))
+
+
+def _norm_opacity(v, default=1.0):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    if f > 1.5:
+        f = f / 100.0
+    return max(0.05, min(1.0, f))
+
+
+def render_nle_timeline(
+    video_path: Path,
+    out_path: Path,
+    video_segments: list[dict],
+    overlays: list[dict] | None = None,
+    text_layers: list[dict] | None = None,
+    format: str = "9:16",
+    crop_position: str = "center",
+    ass_path: Path | None = None,
+    smart_x=None,
+    music: bool = False,
+    split: str | None = None,
+    bg_blur: bool = False,
+    watermark_text: str | None = None,
+    watermark_pos: str = "top-right",
+    progress_cb=None,
+) -> dict:
+    """Render NLE Multi-Track secara presisi:
+    1) Potong & gabung video_segments + framing -> base_video (1080x1920/rasio terpilih, 30fps, yuv420p, AAC 48kHz).
+    2) Komposisi Overlay PIP (image/video, scale, opacity, enable='between(t,s,e)').
+    3) Render Custom Text Layers (font .ttf lokal, stroke, bg pill, koordinat) + Auto-Subtitle .ass."""
+    if format not in FORMATS:
+        format = "9:16"
+    ow, oh, ratio = FORMATS[format]
+    overlays = list(overlays or [])
+    text_layers = list(text_layers or [])
+    if not video_segments:
+        raise ValueError("Minimal 1 segmen video diperlukan.")
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_dir = DATA / f"nle_tmp_{uuid.uuid4().hex[:8]}"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        # --- Tahap 1: Potong & Gabung Segmen Video + Framing ---
+        if split == "podcast" and format == "9:16":
+            base_vf = _podcast_split_filter(ow, oh)
+        elif split in ("left", "right") and format == "9:16":
+            base_vf = _split_filter(split)
+        elif bg_blur and format == "9:16":
+            base_vf = _blurbg_filter(ow, oh)
+        else:
+            orig_size = _probe_video_size(video_path) if smart_x is not None else None
+            crop_f = _crop_filter(ratio, crop_position, smart_x=smart_x, orig_size=orig_size)
+            base_vf = f"{crop_f},scale={ow}:{oh}:flags=lanczos"
+
+        seg_clips: list[Path] = []
+        n_seg = len(video_segments)
+        src_meta = probe_video(video_path)
+        src_has_audio = bool(src_meta.get("has_audio"))
+
+        for idx, seg in enumerate(video_segments):
+            if progress_cb:
+                progress_cb(18 + int((idx / max(1, n_seg)) * 32), f"Memotong segmen {idx + 1}/{n_seg} (presisi frame)...")
+            s = max(0.0, float(seg.get("start") or seg.get("sourceStart") or 0))
+            e = float(seg.get("end") or seg.get("sourceEnd") or (s + 1.0))
+            dur = max(0.2, e - s)
+            pre = max(0.0, s - 2.0)
+            skip = s - pre
+            seg_out = tmp_dir / f"seg_{idx:02d}.mp4"
+            vf = f"setpts=PTS-STARTPTS,{base_vf},setsar=1,fps=30,format=yuv420p"
+
+            cmd = ["ffmpeg", "-y"]
+            if pre > 0:
+                cmd += ["-ss", f"{pre:.3f}"]
+            cmd += ["-i", str(video_path)]
+            if not src_has_audio:
+                cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000", "-shortest"]
+            cmd += ["-ss", f"{skip:.3f}", "-t", f"{dur:.3f}", "-vf", vf]
+            if src_has_audio:
+                cmd += ["-af", "asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo"]
+                cmd += ["-map", "0:v:0", "-map", "0:a:0"]
+            else:
+                cmd += ["-map", "0:v:0", "-map", "1:a:0"]
+            cmd += [
+                "-avoid_negative_ts", "make_zero",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                "-pix_fmt", "yuv420p", "-r", "30",
+                "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+                str(seg_out),
+            ]
+            sh(cmd)
+            seg_clips.append(seg_out)
+
+        base_vid = tmp_dir / "base_merged.mp4"
+        if len(seg_clips) == 1:
+            base_vid = seg_clips[0]
+        else:
+            if progress_cb:
+                progress_cb(52, "Menggabungkan segmen video...")
+            list_file = tmp_dir / "nle_concat.txt"
+            lines = [f"file '{sc.resolve().as_posix().replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'" for sc in seg_clips]
+            list_file.write_text("\n".join(lines), encoding="utf-8")
+            sh(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", str(base_vid)])
+
+        total_dur = float(probe_video(base_vid).get("duration") or 1.0)
+
+        # --- Tahap 2 & 3: Komposisi Overlay PIP + Auto-Subtitle .ass + Custom Text ---
+        if progress_cb:
+            progress_cb(65, "Menyusun layer Overlay & Teks Kustom...")
+
+        cmd = ["ffmpeg", "-y", "-i", str(base_vid)]
+        n_in = 1
+        music_idx = None
+        if music:
+            pad = music_pad()
+            cmd += ["-stream_loop", "-1", "-i", str(pad)]
+            music_idx = n_in
+            n_in += 1
+
+        valid_overlays: list[tuple[int, dict]] = []
+        for ov in overlays:
+            fpath = Path(str(ov.get("file_path") or ""))
+            if not fpath.exists() or not fpath.is_file():
+                continue
+            otype = (ov.get("type") or ov.get("media_type") or "image").lower()
+            if otype == "video":
+                cmd += ["-stream_loop", "-1", "-i", str(fpath)]
+            else:
+                cmd += ["-loop", "1", "-framerate", "30", "-i", str(fpath)]
+            valid_overlays.append((n_in, ov))
+            n_in += 1
+
+        fc_parts: list[str] = []
+        cur_v = "[0:v]"
+
+        # Overlay chain
+        for idx, (in_idx, ov) in enumerate(valid_overlays):
+            st = max(0.0, float(ov.get("start") or 0.0))
+            en = min(total_dur, float(ov.get("end") or total_dur))
+            if en <= st:
+                continue
+            x_n = _norm_coord(ov.get("x"), 0.5)
+            y_n = _norm_coord(ov.get("y"), 0.3)
+            sc = max(0.15, min(3.5, float(ov.get("scale") or 1.0)))
+            op = _norm_opacity(ov.get("opacity"), 1.0)
+            target_w = max(48, int(round(ow * 0.36 * sc)))
+            if target_w % 2 == 1:
+                target_w += 1
+            px = int(round(x_n * ow))
+            py = int(round(y_n * oh))
+            ov_lbl = f"[ov{idx}]"
+            out_lbl = f"[vov{idx}]"
+            fc_parts.append(
+                f"[{in_idx}:v]scale={target_w}:-2,format=rgba,colorchannelmixer=aa={op:.2f}{ov_lbl};"
+                f"{cur_v}{ov_lbl}overlay=x={px}-w/2:y={py}-h/2:enable='between(t,{st:.3f},{en:.3f})'{out_lbl}"
+            )
+            cur_v = out_lbl
+
+        # Auto-Subtitle (.ass)
+        post_filters: list[str] = []
+        if ass_path and Path(ass_path).exists():
+            sub_f = f"subtitles='{_ff_path(ass_path)}'"
+            if FONTS_DIR.is_dir() and any(FONTS_DIR.iterdir()):
+                sub_f += f":fontsdir='{_ff_path(FONTS_DIR)}'"
+            post_filters.append(sub_f)
+
+        # Custom Text Layers (drawtext dengan font .ttf lokal)
+        for idx, tl in enumerate(text_layers):
+            txt_val = str(tl.get("text") or "").strip()
+            if not txt_val:
+                continue
+            st = max(0.0, float(tl.get("start") or 0.0))
+            en = min(total_dur, float(tl.get("end") or total_dur))
+            if en <= st:
+                continue
+            font_p = _resolve_nle_font(tl.get("font"))
+            tf = tmp_dir / f"txt_{idx}.txt"
+            tf.write_text(txt_val, encoding="utf-8")
+            tf_esc = _ff_path(tf)
+            fp_esc = _ff_path(font_p)
+
+            raw_fs = float(tl.get("font_size") or tl.get("size") or 36)
+            sc = max(0.25, min(3.5, float(tl.get("scale") or 1.0)))
+            # Skala ukuran font proporsional ke kanvas 1920px
+            fs = max(24, min(220, int(round(raw_fs * (oh / 720.0) * sc))))
+            color = (tl.get("color") or "#FFFFFF").strip()
+            op = _norm_opacity(tl.get("opacity"), 1.0)
+            sw = max(0.0, float(tl.get("stroke_width") if tl.get("stroke_width") is not None else (tl.get("strokeW") or 2)))
+            sc_col = (tl.get("stroke_color") or tl.get("strokeColor") or "#000000").strip()
+            bg_col = (tl.get("bg_color") or tl.get("bg") or "").strip()
+
+            x_n = _norm_coord(tl.get("x"), 0.5)
+            y_n = _norm_coord(tl.get("y"), 0.7)
+            px = int(round(x_n * ow))
+            py = int(round(y_n * oh))
+
+            dt = (
+                f"drawtext=fontfile='{fp_esc}':textfile='{tf_esc}':reload=0:"
+                f"fontsize={fs}:fontcolor={color}@{op:.2f}:"
+                f"borderw={sw * 2:.1f}:bordercolor={sc_col}@{op:.2f}:"
+                f"x={px}-text_w/2:y={py}-text_h/2:"
+                f"enable='between(t,{st:.3f},{en:.3f})'"
+            )
+            if bg_col and bg_col.lower() != "transparent":
+                dt += f":box=1:boxcolor={bg_col}@0.90:boxborderw=14"
+            post_filters.append(dt)
+
+        if watermark_text and str(watermark_text).strip():
+            post_filters.append(_watermark_text_filter(str(watermark_text).strip(), watermark_pos, ow, oh))
+
+        if post_filters:
+            fc_parts.append(f"{cur_v}{','.join(post_filters)},format=yuv420p[vout]")
+            vmap = "[vout]"
+        elif fc_parts:
+            fc_parts.append(f"{cur_v}format=yuv420p[vout]")
+            vmap = "[vout]"
+        else:
+            vmap = None
+
+        if music_idx is not None:
+            fc_parts.append(
+                f"[{music_idx}:a]volume=0.12,atrim=0:{total_dur:.2f}[m];"
+                "[m][0:a]sidechaincompress=threshold=0.04:ratio=5:attack=250:release=900[d];"
+                "[0:a][d]amix=inputs=2:duration=first:dropout_transition=0[aout]"
+            )
+            amap = "[aout]"
+        else:
+            amap = "0:a"
+
+        if progress_cb:
+            progress_cb(82, "Merender video akhir NLE...")
+
+        if fc_parts:
+            cmd += ["-filter_complex", ";".join(fc_parts)]
+            if vmap:
+                cmd += ["-map", vmap]
+            else:
+                cmd += ["-map", "0:v:0"]
+            cmd += ["-map", amap]
+        else:
+            cmd += ["-map", "0:v:0", "-map", "0:a:0"]
+
+        cmd += [
+            "-t", f"{total_dur:.3f}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+            "-pix_fmt", "yuv420p", "-r", "30",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+            "-movflags", "+faststart",
+            str(out_path),
+        ]
+        sh(cmd)
+        meta = probe_video(out_path)
+        return {
+            "file": out_path.name,
+            "duration": round(float(meta.get("duration") or total_dur), 2),
+            "width": int(meta.get("width") or ow),
+            "height": int(meta.get("height") or oh),
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 # ---------- M7: Album Mode (Loop Video / Cover + Musik Full Album) ----------
 
 def probe_audio(audio_path) -> dict:
@@ -2344,6 +2652,314 @@ def render_fact_video(segments: list[dict], out_path: Path, title: str = "Video 
             "width": int(meta.get("width") or 1080),
             "height": int(meta.get("height") or 1920),
             "n_segments": n,
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+# ---------- NLE Multi-Track Compositing (Cut/Merge + Overlay PIP + Custom Text + ASS) ----------
+
+_NLE_FONT_MAP = {
+    "montserrat": "Montserrat-Bold.ttf",
+    "anton": "Anton-Regular.ttf",
+    "bebas neue": "BebasNeue-Regular.ttf",
+    "oswald": "Oswald-Bold.ttf",
+    "poppins": "Poppins-Bold.ttf",
+    "playfair display": "PlayfairDisplay-Bold.ttf",
+    "bangers": "Bangers-Regular.ttf",
+    "jetbrains mono": "JetBrainsMono-Bold.ttf",
+    "cinzel": "Cinzel-Bold.ttf",
+    "plus jakarta sans": "PlusJakartaSans-Bold.ttf",
+    "inter": "PlusJakartaSans-Bold.ttf",
+}
+
+
+def _resolve_nle_font(font_name: str | None) -> Path:
+    key = (font_name or "").strip().lower()
+    fname = _NLE_FONT_MAP.get(key)
+    if fname:
+        p = FONTS_DIR / fname
+        if p.exists() and p.stat().st_size > 1000:
+            return p
+    for cand in (
+        FONTS_DIR / "DejaVuSans-Bold.ttf",
+        Path("C:/Windows/Fonts/arialbd.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    ):
+        if cand.exists():
+            return cand
+    return FONTS_DIR / "DejaVuSans-Bold.ttf"
+
+
+def _norm_coord(v, default=0.5):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    if f > 1.5:
+        f = f / 100.0
+    return max(0.02, min(0.98, f))
+
+
+def _norm_opacity(v, default=1.0):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    if f > 1.5:
+        f = f / 100.0
+    return max(0.05, min(1.0, f))
+
+
+def render_nle_timeline(
+    video_path: Path,
+    out_path: Path,
+    video_segments: list[dict],
+    overlays: list[dict] | None = None,
+    text_layers: list[dict] | None = None,
+    format: str = "9:16",
+    crop_position: str = "center",
+    ass_path: Path | None = None,
+    smart_x=None,
+    music: bool = False,
+    split: str | None = None,
+    bg_blur: bool = False,
+    watermark_text: str | None = None,
+    watermark_pos: str = "top-right",
+    progress_cb=None,
+) -> dict:
+    """Render NLE Multi-Track secara presisi:
+    1) Potong & gabung video_segments + framing -> base_video (1080x1920/rasio terpilih, 30fps, yuv420p, AAC 48kHz).
+    2) Komposisi Overlay PIP (image/video, scale, opacity, enable='between(t,s,e)').
+    3) Render Custom Text Layers (font .ttf lokal, stroke, bg pill, koordinat) + Auto-Subtitle .ass."""
+    if format not in FORMATS:
+        format = "9:16"
+    ow, oh, ratio = FORMATS[format]
+    overlays = list(overlays or [])
+    text_layers = list(text_layers or [])
+    if not video_segments:
+        raise ValueError("Minimal 1 segmen video diperlukan.")
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_dir = DATA / f"nle_tmp_{uuid.uuid4().hex[:8]}"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        # --- Tahap 1: Potong & Gabung Segmen Video + Framing ---
+        if split == "podcast" and format == "9:16":
+            base_vf = _podcast_split_filter(ow, oh)
+        elif split in ("left", "right") and format == "9:16":
+            base_vf = _split_filter(split)
+        elif bg_blur and format == "9:16":
+            base_vf = _blurbg_filter(ow, oh)
+        else:
+            orig_size = _probe_video_size(video_path) if smart_x is not None else None
+            crop_f = _crop_filter(ratio, crop_position, smart_x=smart_x, orig_size=orig_size)
+            base_vf = f"{crop_f},scale={ow}:{oh}:flags=lanczos"
+
+        seg_clips: list[Path] = []
+        n_seg = len(video_segments)
+        src_meta = probe_video(video_path)
+        src_has_audio = bool(src_meta.get("has_audio"))
+
+        for idx, seg in enumerate(video_segments):
+            if progress_cb:
+                progress_cb(18 + int((idx / max(1, n_seg)) * 32), f"Memotong segmen {idx + 1}/{n_seg} (presisi frame)...")
+            s = max(0.0, float(seg.get("start") or seg.get("sourceStart") or 0))
+            e = float(seg.get("end") or seg.get("sourceEnd") or (s + 1.0))
+            dur = max(0.2, e - s)
+            pre = max(0.0, s - 2.0)
+            skip = s - pre
+            seg_out = tmp_dir / f"seg_{idx:02d}.mp4"
+            vf = f"setpts=PTS-STARTPTS,{base_vf},setsar=1,fps=30,format=yuv420p"
+
+            cmd = ["ffmpeg", "-y"]
+            if pre > 0:
+                cmd += ["-ss", f"{pre:.3f}"]
+            cmd += ["-i", str(video_path)]
+            if not src_has_audio:
+                cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000", "-shortest"]
+            cmd += ["-ss", f"{skip:.3f}", "-t", f"{dur:.3f}", "-vf", vf]
+            if src_has_audio:
+                cmd += ["-af", "asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo"]
+                cmd += ["-map", "0:v:0", "-map", "0:a:0"]
+            else:
+                cmd += ["-map", "0:v:0", "-map", "1:a:0"]
+            cmd += [
+                "-avoid_negative_ts", "make_zero",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                "-pix_fmt", "yuv420p", "-r", "30",
+                "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+                str(seg_out),
+            ]
+            sh(cmd)
+            seg_clips.append(seg_out)
+
+        base_vid = tmp_dir / "base_merged.mp4"
+        if len(seg_clips) == 1:
+            base_vid = seg_clips[0]
+        else:
+            if progress_cb:
+                progress_cb(52, "Menggabungkan segmen video...")
+            list_file = tmp_dir / "nle_concat.txt"
+            lines = [f"file '{sc.resolve().as_posix().replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'" for sc in seg_clips]
+            list_file.write_text("\n".join(lines), encoding="utf-8")
+            sh(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", str(base_vid)])
+
+        total_dur = float(probe_video(base_vid).get("duration") or 1.0)
+
+        # --- Tahap 2 & 3: Komposisi Overlay PIP + Auto-Subtitle .ass + Custom Text ---
+        if progress_cb:
+            progress_cb(65, "Menyusun layer Overlay & Teks Kustom...")
+
+        cmd = ["ffmpeg", "-y", "-i", str(base_vid)]
+        n_in = 1
+        music_idx = None
+        if music:
+            pad = music_pad()
+            cmd += ["-stream_loop", "-1", "-i", str(pad)]
+            music_idx = n_in
+            n_in += 1
+
+        valid_overlays: list[tuple[int, dict]] = []
+        for ov in overlays:
+            fpath = Path(str(ov.get("file_path") or ""))
+            if not fpath.exists() or not fpath.is_file():
+                continue
+            otype = (ov.get("type") or ov.get("media_type") or "image").lower()
+            if otype == "video":
+                cmd += ["-stream_loop", "-1", "-i", str(fpath)]
+            else:
+                cmd += ["-loop", "1", "-framerate", "30", "-i", str(fpath)]
+            valid_overlays.append((n_in, ov))
+            n_in += 1
+
+        fc_parts: list[str] = []
+        cur_v = "[0:v]"
+
+        # Overlay chain
+        for idx, (in_idx, ov) in enumerate(valid_overlays):
+            st = max(0.0, float(ov.get("start") or 0.0))
+            en = min(total_dur, float(ov.get("end") or total_dur))
+            if en <= st:
+                continue
+            x_n = _norm_coord(ov.get("x"), 0.5)
+            y_n = _norm_coord(ov.get("y"), 0.3)
+            sc = max(0.15, min(3.5, float(ov.get("scale") or 1.0)))
+            op = _norm_opacity(ov.get("opacity"), 1.0)
+            target_w = max(48, int(round(ow * 0.36 * sc)))
+            if target_w % 2 == 1:
+                target_w += 1
+            px = int(round(x_n * ow))
+            py = int(round(y_n * oh))
+            ov_lbl = f"[ov{idx}]"
+            out_lbl = f"[vov{idx}]"
+            fc_parts.append(
+                f"[{in_idx}:v]scale={target_w}:-2,format=rgba,colorchannelmixer=aa={op:.2f}{ov_lbl};"
+                f"{cur_v}{ov_lbl}overlay=x={px}-w/2:y={py}-h/2:enable='between(t,{st:.3f},{en:.3f})'{out_lbl}"
+            )
+            cur_v = out_lbl
+
+        # Auto-Subtitle (.ass)
+        post_filters: list[str] = []
+        if ass_path and Path(ass_path).exists():
+            sub_f = f"subtitles='{_ff_path(ass_path)}'"
+            if FONTS_DIR.is_dir() and any(FONTS_DIR.iterdir()):
+                sub_f += f":fontsdir='{_ff_path(FONTS_DIR)}'"
+            post_filters.append(sub_f)
+
+        # Custom Text Layers (drawtext dengan font .ttf lokal)
+        for idx, tl in enumerate(text_layers):
+            txt_val = str(tl.get("text") or "").strip()
+            if not txt_val:
+                continue
+            st = max(0.0, float(tl.get("start") or 0.0))
+            en = min(total_dur, float(tl.get("end") or total_dur))
+            if en <= st:
+                continue
+            font_p = _resolve_nle_font(tl.get("font"))
+            tf = tmp_dir / f"txt_{idx}.txt"
+            tf.write_text(txt_val, encoding="utf-8")
+            tf_esc = _ff_path(tf)
+            fp_esc = _ff_path(font_p)
+
+            raw_fs = float(tl.get("font_size") or tl.get("size") or 36)
+            sc = max(0.25, min(3.5, float(tl.get("scale") or 1.0)))
+            # Skala ukuran font proporsional ke kanvas 1920px
+            fs = max(24, min(220, int(round(raw_fs * (oh / 720.0) * sc))))
+            color = (tl.get("color") or "#FFFFFF").strip()
+            op = _norm_opacity(tl.get("opacity"), 1.0)
+            sw = max(0.0, float(tl.get("stroke_width") if tl.get("stroke_width") is not None else (tl.get("strokeW") or 2)))
+            sc_col = (tl.get("stroke_color") or tl.get("strokeColor") or "#000000").strip()
+            bg_col = (tl.get("bg_color") or tl.get("bg") or "").strip()
+
+            x_n = _norm_coord(tl.get("x"), 0.5)
+            y_n = _norm_coord(tl.get("y"), 0.7)
+            px = int(round(x_n * ow))
+            py = int(round(y_n * oh))
+
+            dt = (
+                f"drawtext=fontfile='{fp_esc}':textfile='{tf_esc}':reload=0:"
+                f"fontsize={fs}:fontcolor={color}@{op:.2f}:"
+                f"borderw={sw * 2:.1f}:bordercolor={sc_col}@{op:.2f}:"
+                f"x={px}-text_w/2:y={py}-text_h/2:"
+                f"enable='between(t,{st:.3f},{en:.3f})'"
+            )
+            if bg_col and bg_col.lower() != "transparent":
+                dt += f":box=1:boxcolor={bg_col}@0.90:boxborderw=14"
+            post_filters.append(dt)
+
+        if watermark_text and str(watermark_text).strip():
+            post_filters.append(_watermark_text_filter(str(watermark_text).strip(), watermark_pos, ow, oh))
+
+        if post_filters:
+            fc_parts.append(f"{cur_v}{','.join(post_filters)},format=yuv420p[vout]")
+            vmap = "[vout]"
+        elif fc_parts:
+            fc_parts.append(f"{cur_v}format=yuv420p[vout]")
+            vmap = "[vout]"
+        else:
+            vmap = None
+
+        if music_idx is not None:
+            fc_parts.append(
+                f"[{music_idx}:a]volume=0.12,atrim=0:{total_dur:.2f}[m];"
+                "[m][0:a]sidechaincompress=threshold=0.04:ratio=5:attack=250:release=900[d];"
+                "[0:a][d]amix=inputs=2:duration=first:dropout_transition=0[aout]"
+            )
+            amap = "[aout]"
+        else:
+            amap = "0:a"
+
+        if progress_cb:
+            progress_cb(82, "Merender video akhir NLE...")
+
+        if fc_parts:
+            cmd += ["-filter_complex", ";".join(fc_parts)]
+            if vmap:
+                cmd += ["-map", vmap]
+            else:
+                cmd += ["-map", "0:v:0"]
+            cmd += ["-map", amap]
+        else:
+            cmd += ["-map", "0:v:0", "-map", "0:a:0"]
+
+        cmd += [
+            "-t", f"{total_dur:.3f}",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+            "-pix_fmt", "yuv420p", "-r", "30",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+            "-movflags", "+faststart",
+            str(out_path),
+        ]
+        sh(cmd)
+        meta = probe_video(out_path)
+        return {
+            "file": out_path.name,
+            "duration": round(float(meta.get("duration") or total_dur), 2),
+            "width": int(meta.get("width") or ow),
+            "height": int(meta.get("height") or oh),
         }
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

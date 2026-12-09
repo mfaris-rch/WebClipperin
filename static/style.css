@@ -678,6 +678,144 @@ button:active, .btn:active { transform: translateY(1px); }
   border-bottom: 1px solid var(--line);
   background: var(--bg2); padding: 5px; gap: 4px;
 }
+.inspector-tabs.nle-itabs {
+  grid-template-columns: repeat(5, 1fr);
+}
+.nle-color-in {
+  width: 100%; height: 36px; padding: 2px; border-radius: 7px;
+  background: var(--bg2); border: 1px solid var(--line); cursor: pointer;
+}
+
+/* ---------- NLE Multi-Track Timeline & Frame Playhead ---------- */
+.nle-ripple-lbl {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 0.74rem; font-weight: 600; color: var(--text-dim);
+  padding: 4px 8px; border-radius: 6px; background: var(--bg2); border: 1px solid var(--line);
+  cursor: pointer;
+}
+.nle-ripple-lbl input { accent-color: var(--primary); margin: 0; }
+.nle-zoom-wrap {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 7px; padding: 2px 6px;
+}
+.nle-zoom-wrap input[type="range"] { width: 72px; accent-color: var(--sky); }
+
+.nle-shell {
+  display: flex; border: 1px solid var(--line); border-radius: 10px;
+  background: #0B0F17; overflow: hidden; margin-top: 6px;
+}
+.nle-track-labels {
+  width: 78px; flex-shrink: 0; background: #121826; border-right: 1px solid var(--line);
+  display: flex; flex-direction: column;
+}
+.nle-lbl-head {
+  height: 24px; display: flex; align-items: center; justify-content: center;
+  font-size: 0.66rem; color: var(--muted); border-bottom: 1px solid var(--line);
+}
+.nle-lbl-row {
+  height: 36px; display: flex; align-items: center; gap: 5px; padding: 0 7px;
+  font-size: 0.71rem; font-weight: 600; color: var(--text-dim);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+}
+.nle-lbl-row:last-child { border-bottom: none; height: 42px; }
+.nle-badge {
+  font-family: var(--font-mono); font-size: 0.62rem; font-weight: 700;
+  padding: 1px 4px; border-radius: 4px;
+}
+.nle-badge.txt { background: rgba(139, 92, 246, 0.22); color: #C4B5FD; }
+.nle-badge.ov  { background: rgba(16, 185, 129, 0.20); color: #6EE7B7; }
+.nle-badge.vid { background: rgba(37, 99, 235, 0.24); color: #93C5FD; }
+
+.nle-scroll {
+  flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; position: relative;
+}
+.nle-canvas {
+  position: relative; min-width: 100%; width: 100%;
+  display: flex; flex-direction: column; user-select: none; touch-action: none;
+}
+.nle-ruler {
+  position: relative; height: 24px; background: #0E1420;
+  border-bottom: 1px solid var(--line); cursor: pointer;
+}
+.nle-tick {
+  position: absolute; top: 0; bottom: 0; border-left: 1px solid rgba(148, 163, 184, 0.22);
+  font-family: var(--font-mono); font-size: 0.62rem; color: var(--muted);
+  padding-left: 4px; line-height: 22px; pointer-events: none; white-space: nowrap;
+}
+.nle-track {
+  position: relative; height: 36px; border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+  background: rgba(18, 24, 38, 0.45);
+}
+.nle-track-video { height: 42px; border-bottom: none; background: rgba(15, 23, 42, 0.72); }
+
+.nle-clip {
+  position: absolute; top: 4px; bottom: 4px; border-radius: 6px;
+  display: flex; align-items: center; overflow: hidden; cursor: grab;
+  font-size: 0.72rem; font-weight: 600; padding: 0 8px; box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.nle-clip:active { cursor: grabbing; }
+.nle-clip.selected { border-color: var(--sky); box-shadow: 0 0 0 1px var(--sky); z-index: 4; }
+.nle-clip.vid { background: rgba(37, 99, 235, 0.34); color: #EFF6FF; }
+.nle-clip.txt { background: rgba(139, 92, 246, 0.34); color: #EDE9FE; }
+.nle-clip.ov  { background: rgba(16, 185, 129, 0.30); color: #D1FAE5; }
+.nle-clip-lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+
+.nle-handle {
+  position: absolute; top: 0; bottom: 0; width: 7px; z-index: 5; cursor: ew-resize;
+  background: rgba(255, 255, 255, 0.22); opacity: 0; transition: opacity 0.12s;
+}
+.nle-clip:hover .nle-handle, .nle-clip.selected .nle-handle { opacity: 1; }
+.nle-handle.l { left: 0; border-radius: 5px 0 0 5px; }
+.nle-handle.r { right: 0; border-radius: 0 5px 5px 0; }
+
+.nle-playhead {
+  position: absolute; top: 0; bottom: 0; width: 16px; z-index: 15;
+  transform: translateX(-50%); cursor: ew-resize; touch-action: none;
+  display: flex; justify-content: center;
+}
+.nle-playhead .ph-line { width: 2px; height: 100%; background: var(--sky); pointer-events: none; }
+.nle-playhead .ph-head {
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  width: 11px; height: 11px; border-radius: 50%;
+  background: var(--sky); border: 2px solid #F0F9FF; pointer-events: none;
+}
+.nle-playhead .ph-tip {
+  position: absolute; top: -24px; left: 50%; transform: translateX(-50%);
+  background: var(--sky); color: #0B0F17; font-size: 0.66rem; font-weight: 700;
+  padding: 1px 5px; border-radius: 4px; white-space: nowrap; pointer-events: none; opacity: 0;
+}
+.nle-playhead:hover .ph-tip, .nle-playhead.dragging .ph-tip { opacity: 1; }
+
+/* ---------- Interactive NLE Preview Stage & Transform Bounding Box ---------- */
+.ed-nle-stage {
+  position: absolute; inset: 0; z-index: 3; overflow: hidden;
+  pointer-events: auto;
+}
+.ed-nle-layer {
+  position: absolute; cursor: move; user-select: none; touch-action: none;
+  transform-origin: center center;
+}
+.ed-nle-layer.text-layer {
+  padding: 4px 10px; border-radius: 6px; line-height: 1.15;
+  white-space: pre-wrap; max-width: 90%; paint-order: stroke fill;
+}
+.ed-nle-layer.ov-layer img, .ed-nle-layer.ov-layer video {
+  display: block; width: 140px; max-width: 100%; height: auto; border-radius: 6px;
+  pointer-events: none;
+}
+.ed-nle-layer.selected {
+  outline: 1.5px solid var(--sky);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+}
+.nle-bbox-handle {
+  position: absolute; width: 10px; height: 10px; border-radius: 2px;
+  background: #FFFFFF; border: 2px solid var(--sky); z-index: 8;
+}
+.nle-bbox-handle.nw { top: -6px; left: -6px; cursor: nwse-resize; }
+.nle-bbox-handle.ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.nle-bbox-handle.sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.nle-bbox-handle.se { bottom: -6px; right: -6px; cursor: nwse-resize; }
 .inspector-divider { height: 1px; background: var(--line); margin: 14px 0 10px; }
 .itab {
   background: transparent; border: 1px solid transparent; color: var(--muted);

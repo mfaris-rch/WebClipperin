@@ -1,4 +1,4 @@
-﻿# Auto-Sync ClipKu AI ke GitHub secara hampir real-time (debounce 10 detik)
+# Auto-Sync ClipKu AI ke GitHub secara hampir real-time (debounce 10 detik)
 $RepoPath = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RepoPath
 
@@ -18,8 +18,8 @@ $watcher.IncludeSubdirectories = $true
 $watcher.NotifyFilter = [System.IO.NotifyFilters]'FileName, LastWrite, DirectoryName'
 $watcher.EnableRaisingEvents = $true
 
-$script:dirty = $false
-$script:lastChange = Get-Date
+$script:dirty = $true
+$script:lastChange = (Get-Date).AddSeconds(-$DebounceSeconds)
 
 $onChange = {
     $path = $Event.SourceEventArgs.FullPath
@@ -51,7 +51,7 @@ try {
                 if ($LASTEXITCODE -eq 0) {
                     Write-Host "[$ts] Berhasil sync ke GitHub!" -ForegroundColor Green
                 } else {
-                    Write-Host "[$ts] Push gagal — cek koneksi atau login GitHub." -ForegroundColor Red
+                    Write-Host "[$ts] Push gagal - cek koneksi atau login GitHub." -ForegroundColor Red
                 }
             }
         }

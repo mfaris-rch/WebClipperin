@@ -1312,8 +1312,126 @@ const PREVIEW_HEX = {
 };
 const LIGHT_HL = new Set(["yellow", "cyan", "white"]);
 
+function fmtTC(sec) {
+  sec = Math.max(0, Number(sec) || 0);
+  const totalFrames = Math.max(0, Math.round(sec * 30));
+  const ff = totalFrames % 30;
+  const s = Math.floor(totalFrames / 30) % 60;
+  const m = Math.floor(totalFrames / 1800);
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0") + ":" + String(ff).padStart(2, "0");
+}
+
+const nle = {
+  fps: 30,
+  zoomPct: 100,
+  ripple: true,
+  playheadTl: 0,
+  totalDur: 40,
+  selected: null, // { track: "video"|"text"|"overlay", id }
+  videoSegments: [], // { id, sourceStart, sourceEnd, timelineStart, timelineEnd, label }
+  textLayers: [],
+  overlays: [],
+  _nextId: 1,
+};
+let _edRafId = null;
+
+function nleId(pref) { return pref + "_" + (nle._nextId++); }
+
+function recalcVideoTimeline() {
+  if (nle.ripple) {
+    let cur = 0;
+    nle.videoSegments.forEach((seg, idx) => {
+      const d = Math.max(0.2, seg.sourceEnd - seg.sourceStart);
+      seg.timelineStart = Number(cur.toFixed(3));
+      seg.timelineEnd = Number((cur + d).toFixed(3));
+      seg.label = "Segmen " + (idx + 1);
+      cur = seg.timelineEnd;
+    });
+    nle.totalDur = Math.max(0.5, cur);
+  } else {
+    let maxE = 0.5;
+    nle.videoSegments.forEach((seg, idx) => {
+      seg.label = "Segmen " + (idx + 1);
+      if (seg.timelineEnd > maxE) maxE = seg.timelineEnd;
+    });
+    nle.totalDur = maxE;
+  }
+  if (nle.videoSegments.length) {
+    const first = nle.videoSegments[0];
+    const last = nle.videoSegments[nle.videoSegments.length - 1];
+    if ($("in-start")) $("in-start").value = Number(first.sourceStart.toFixed(2));
+    if ($("in-end")) $("in-end").value = Number(last.sourceEnd.toFixed(2));
+  }
+  nle.playheadTl = Math.max(0, Math.min(nle.totalDur, nle.playheadTl));
+  updateEditorDurBadge();
+  buildEditorTimelineState();
+}
+
+function tlToSourceTime(tlSec) {
+  const t = Math.max(0, Math.min(nle.totalDur, Number(tlSec) || 0));
+  for (let i = 0; i < nle.videoSegments.length; i++) {
+    const seg = nle.videoSegments[i];
+    if (t >= seg.timelineStart && t <= seg.timelineEnd + 0.001) {
+      return { segIdx: i, seg, srcSec: seg.sourceStart + Math.max(0, t - seg.timelineStart) };
+    }
+  }
+  const last = nle.videoSegments[nle.videoSegments.length - 1];
+  return last ? { segIdx: nle.videoSegments.length - 1, seg: last, srcSec: last.sourceEnd } : { segIdx: 0, seg: null, srcSec: 0 };
+}
+
+function sourceToTlTime(srcSec) {
+  for (let i = 0; i < nle.videoSegments.length; i++) {
+    const seg = nle.videoSegments[i];
+    if (srcSec >= seg.sourceStart - 0.05 && srcSec <= seg.sourceEnd + 0.05) {
+      return seg.timelineStart + Math.max(0, Math.min(seg.sourceEnd - seg.sourceStart, srcSec - seg.sourceStart));
+    }
+  }
+  return nle.playheadTl;
+}
+
+function buildEditorTimelineState() {
+  const st = {
+    aspect_ratio: state.opts.format || "9:16",
+    fps: nle.fps,
+    ripple_enabled: !!nle.ripple,
+    total_duration: Number(nle.totalDur.toFixed(3)),
+    video_segments: nle.videoSegments.map(s => ({
+      id: s.id, sourceStart: s.sourceStart, sourceEnd: s.sourceEnd,
+      timelineStart: s.timelineStart, timelineEnd: s.timelineEnd,
+    })),
+    overlays: nle.overlays.map(o => ({
+      id: o.id, file_id: o.file_id || "", media_type: o.media_type, name: o.name,
+      start: o.start, end: o.end, x: o.x, y: o.y, scale: o.scale, rotation: o.rotation, opacity: o.opacity,
+    })),
+    text_layers: nle.textLayers.map(t => ({
+      id: t.id, text: t.text, font: t.font, size: t.size, color: t.color,
+      strokeW: t.strokeW, strokeColor: t.strokeColor, bg: t.bgNone ? "transparent" : t.bg,
+      align: t.align, start: t.start, end: t.end, x: t.x, y: t.y, scale: t.scale, rotation: t.rotation, opacity: t.opacity,
+    })),
+    subtitle_config: {
+      enabled: $("sub-enabled") ? $("sub-enabled").checked : true,
+      style: state.opts.style, size: state.opts.size, position: state.opts.pos,
+      highlight_color: state.opts.hcolor, social_preset: state.opts.preset,
+      offset_ms: $("ed-sub-offset") ? parseInt($("ed-sub-offset").value || "0", 10) : 0,
+    },
+    framing_config: {
+      crop_position: state.opts.crop, layout: state.opts.layout || null,
+      bg_blur: state.opts.bg === "blur",
+      smart_crop: $("pro-smart") ? $("pro-smart").checked : false,
+      video_quality: state.opts.quality,
+      silence_cut: $("pro-silence") ? $("pro-silence").checked : false,
+      music: $("pro-music") ? $("pro-music").checked : false,
+      watermark_text: $("in-wmtext") ? $("in-wmtext").value.trim() : "",
+      watermark_pos: state.opts.wmpos,
+    },
+  };
+  window.editorTimelineState = st;
+  return st;
+}
+
 function stopEditorPreview() {
   if (_edTimer) { clearInterval(_edTimer); _edTimer = null; }
+  if (_edRafId) { cancelAnimationFrame(_edRafId); _edRafId = null; }
   state.ed.playing = false;
   const v = $("ed-preview-video");
   if (v && !v.paused) { try { v.pause(); } catch {} }
@@ -1331,10 +1449,12 @@ function getEditorPlayTime() {
   return parseFloat($("in-start").value) || 0;
 }
 
-function seekEditorPlayer(sec, autoplay = false) {
-  const dur = state.trim.dur || 1;
-  const target = Math.max(0, Math.min(dur, Number(sec) || 0));
-  updateEditorPlayheadUI(target);
+function seekEditorPlayer(tlSec, autoplay = false) {
+  const safeTl = Math.max(0, Math.min(nle.totalDur || 1, Number(tlSec) || 0));
+  nle.playheadTl = safeTl;
+  const mapped = tlToSourceTime(safeTl);
+  const target = mapped.srcSec;
+  updateEditorPlayheadUI(safeTl);
   if (state.trim.isLocal) {
     const v = $("ed-preview-video");
     if (!v) return;
@@ -1366,63 +1486,78 @@ function isEditorActuallyPlaying() {
   return false;
 }
 
-function updateEditorPlayheadUI(curSec) {
-  const safeSec = Math.max(0, Number(curSec) || 0);
-  state.ed.playheadSec = safeSec;
+function updateEditorPlayheadUI(tlSec) {
+  const safeTl = Math.max(0, Math.min(nle.totalDur || 1, Number(tlSec) || 0));
+  nle.playheadTl = safeTl;
+  state.ed.playheadSec = safeTl;
   const readout = $("ed-time-readout");
-  const en = parseFloat($("in-end") ? $("in-end").value : 0) || 0;
-  if (readout) readout.textContent = fmt(Math.round(safeSec)) + " / " + fmt(Math.round(en));
-
-  const ph = document.getElementById("ed-trim-playhead");
-  if (!ph) return;
-  const vMin = state.ed.viewMin, vMax = Math.max(vMin + 1, state.ed.viewMax);
-  if (safeSec < vMin || safeSec > vMax) {
-    ph.classList.add("hidden");
-    return;
+  if (readout) {
+    readout.textContent = fmtTC(safeTl) + " (" + safeTl.toFixed(2) + "s) / " + fmtTC(nle.totalDur);
   }
-  ph.classList.remove("hidden");
-  ph.style.left = (((safeSec - vMin) / (vMax - vMin)) * 100) + "%";
-  const tip = ph.querySelector(".ph-tip");
-  if (tip) tip.textContent = fmt(Math.round(safeSec));
+  const ph = $("nle-playhead");
+  if (ph) {
+    const pct = nle.totalDur > 0 ? (safeTl / nle.totalDur) * 100 : 0;
+    ph.style.left = Math.max(0, Math.min(100, pct)) + "%";
+    const tip = ph.querySelector(".ph-tip");
+    if (tip) tip.textContent = fmtTC(safeTl);
+  }
+  renderNLECanvasOverlays();
 }
 
 function startEditorPlayheadLoop() {
-  if (_edTimer) clearInterval(_edTimer);
-  _edTimer = setInterval(() => {
-    const st = parseFloat($("in-start").value) || 0;
-    const en = parseFloat($("in-end").value) || 0;
+  if (_edTimer) { clearInterval(_edTimer); _edTimer = null; }
+  if (_edRafId) { cancelAnimationFrame(_edRafId); _edRafId = null; }
+  let lastJumpAt = 0;
+
+  function tick() {
     const playing = isEditorActuallyPlaying();
     updateEditorPlayBtn(playing);
-    if (state.ed.draggingPlayhead) return;
-    const cur = getEditorPlayTime();
-    updateEditorPlayheadUI(cur);
-    if (playing && state.ed.playFromInside && en > 0 && cur >= en) {
-      if (state.ed.loop) {
-        seekEditorPlayer(st, true);
-      } else {
-        state.ed.playing = false;
-        state.ed.playFromInside = false;
-        if (state.trim.isLocal) {
-          const v = $("ed-preview-video");
-          if (v) { try { v.pause(); } catch {} }
-        } else if (_edYtPlayer && _edYtReady) {
-          try { _edYtPlayer.pauseVideo(); } catch {}
+    if (!state.ed.draggingPlayhead) {
+      const rawSrc = getEditorPlayTime();
+      if (playing && nle.videoSegments.length) {
+        const curMap = tlToSourceTime(nle.playheadTl);
+        const curSeg = curMap.seg;
+        if (curSeg && rawSrc >= curSeg.sourceEnd - 0.04 && (performance.now() - lastJumpAt) > 250) {
+          if (curMap.segIdx < nle.videoSegments.length - 1) {
+            const nextSeg = nle.videoSegments[curMap.segIdx + 1];
+            lastJumpAt = performance.now();
+            seekEditorPlayer(nextSeg.timelineStart, true);
+          } else if (state.ed.loop) {
+            lastJumpAt = performance.now();
+            seekEditorPlayer(0, true);
+          } else {
+            state.ed.playing = false;
+            if (state.trim.isLocal) {
+              const v = $("ed-preview-video");
+              if (v) { try { v.pause(); } catch {} }
+            } else if (_edYtPlayer && _edYtReady) {
+              try { _edYtPlayer.pauseVideo(); } catch {}
+            }
+            updateEditorPlayheadUI(nle.totalDur);
+            updateEditorPlayBtn(false);
+            return;
+          }
+        } else {
+          updateEditorPlayheadUI(sourceToTlTime(rawSrc));
         }
-        updateEditorPlayBtn(false);
       }
     }
-  }, 100);
+    if (playing || state.ed.playing) {
+      _edRafId = requestAnimationFrame(tick);
+    } else {
+      _edRafId = null;
+    }
+  }
+  _edRafId = requestAnimationFrame(tick);
 }
 
 function updateEditorDurBadge() {
-  const s = parseFloat($("in-start").value) || 0;
-  const e = parseFloat($("in-end").value) || 0;
-  const d = Math.max(0, Math.round(e - s));
-  const dTxt = fmtDur(d);
+  const d = Math.max(0, nle.totalDur || 0);
   const b = $("ed-dur-badge");
-  if (b) b.textContent = "Durasi: " + dTxt;
-  const rl = $("ed-trim-range-lbl");
-  if (rl) rl.textContent = "Pilihan: " + fmt(s) + " → " + fmt(e) + " (" + dTxt + ")";
+  if (b) b.textContent = "Durasi: " + fmtTC(d) + " (" + d.toFixed(1) + "s)";
+  const mn = $("ed-trim-min-lbl"), mx = $("ed-trim-max-lbl");
+  if (mn) mn.textContent = fmtTC(0);
+  if (mx) mx.textContent = fmtTC(d);
 }
 
 function renderEditorLivePreview() {
@@ -1540,36 +1675,300 @@ function updateEditorTrimWindow() {
 }
 
 function renderEditorTrimmer() {
-  const dur = Math.max(1, state.trim.dur || resolveDuration(state.trim.data) || 1);
-  state.trim.dur = dur;
-  updateEditorTrimWindow();
-  mountTimelineTrimmer({
-    wrapEl: $("ed-heatmap-wrap"),
-    minLblEl: $("ed-trim-min-lbl"),
-    maxLblEl: $("ed-trim-max-lbl"),
-    playheadId: "ed-trim-playhead",
-    data: state.trim.data,
-    dur,
-    viewMin: state.ed.viewMin,
-    viewMax: state.ed.viewMax,
-    headerHtml: ico("scissors", "ico ico-sm") + " <span><b>Timeline Editor</b> — geser <b>2 garis putih</b> untuk presisi titik Mulai &amp; Selesai</span>",
-    getRange: () => ({
-      start: Math.max(0, parseFloat($("in-start").value) || 0),
-      end: Math.max(1, parseFloat($("in-end").value) || 1),
-    }),
-    onDrag: (ns, ne, fromInput) => {
-      if (!fromInput) {
-        $("in-start").value = Number(ns.toFixed(1));
-        $("in-end").value = Number(ne.toFixed(1));
-      }
-      updateEditorDurBadge();
-    },
-    onRelease: (ns, ne, mode) => {
-      seekEditorPlayer(mode === "right" ? Math.max(ns, ne - 2) : ns, false);
-    },
-    onPlayheadSeek: t => seekEditorPlayer(t, false),
+  renderNLETimeline();
+}
+
+function renderNLETimeline() {
+  const canvas = $("nle-canvas");
+  const ruler = $("nle-ruler");
+  const tText = $("nle-track-text");
+  const tOv = $("nle-track-overlay");
+  const tVid = $("nle-track-video");
+  if (!canvas || !ruler || !tText || !tOv || !tVid) return;
+
+  const total = Math.max(0.5, nle.totalDur);
+  canvas.style.width = Math.max(100, nle.zoomPct) + "%";
+  if ($("ed-zoom-pct")) $("ed-zoom-pct").textContent = nle.zoomPct + "%";
+
+  // Ruler ticks
+  ruler.innerHTML = "";
+  const stepSec = nle.zoomPct >= 250 ? 1 : (nle.zoomPct >= 125 ? 2 : 5);
+  for (let t = 0; t <= total + 0.001; t += stepSec) {
+    const tk = document.createElement("div");
+    tk.className = "nle-tick";
+    tk.style.left = ((t / total) * 100) + "%";
+    tk.textContent = fmtTC(t);
+    ruler.appendChild(tk);
+  }
+
+  const makeTrackBlock = (trackName, cls, id, st, en, label, onUpdate) => {
+    const el = document.createElement("div");
+    const isSel = nle.selected && nle.selected.track === trackName && nle.selected.id === id;
+    el.className = "nle-clip " + cls + (isSel ? " selected" : "");
+    el.style.left = ((st / total) * 100) + "%";
+    el.style.width = Math.max(1.5, ((en - st) / total) * 100) + "%";
+    el.innerHTML =
+      '<div class="nle-handle l"></div>' +
+      '<span class="nle-clip-lbl">' + esc(label) + "</span>" +
+      '<div class="nle-handle r"></div>';
+
+    const attachDrag = (mode, startEv) => {
+      startEv.stopPropagation();
+      nle.selected = { track: trackName, id };
+      renderNLETimeline();
+      syncInspectorSelection();
+      if (trackName === "video" && mode === "move") return; // Track 1 ripple segments move via Split/Delete
+      const rect = canvas.getBoundingClientRect();
+      const x0 = startEv.clientX;
+      const origS = st, origE = en;
+      const onMove = ev => {
+        const dxSec = ((ev.clientX - x0) / Math.max(1, rect.width)) * total;
+        let ns = origS, ne = origE;
+        if (mode === "move") {
+          const span = origE - origS;
+          ns = Math.max(0, Math.min(total - span, origS + dxSec));
+          ne = ns + span;
+        } else if (mode === "left") {
+          ns = Math.max(0, Math.min(origE - 0.2, origS + dxSec));
+        } else if (mode === "right") {
+          ne = Math.min(total, Math.max(origS + 0.2, origE + dxSec));
+        }
+        onUpdate(Number(ns.toFixed(2)), Number(ne.toFixed(2)), mode);
+        el.style.left = ((ns / total) * 100) + "%";
+        el.style.width = Math.max(1.5, ((ne - ns) / total) * 100) + "%";
+        renderNLECanvasOverlays();
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        buildEditorTimelineState();
+        renderNLETimeline();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    };
+
+    el.addEventListener("pointerdown", ev => attachDrag("move", ev));
+    el.querySelector(".nle-handle.l").addEventListener("pointerdown", ev => attachDrag("left", ev));
+    el.querySelector(".nle-handle.r").addEventListener("pointerdown", ev => attachDrag("right", ev));
+    return el;
+  };
+
+  // Track 3: Text Layers
+  tText.innerHTML = "";
+  nle.textLayers.forEach(tl => {
+    tText.appendChild(makeTrackBlock("text", "txt", tl.id, tl.start, tl.end, tl.text || "Teks", (ns, ne) => {
+      tl.start = ns; tl.end = ne;
+    }));
   });
-  updateEditorPlayheadUI(state.ed.playheadSec || getEditorPlayTime());
+
+  // Track 2: Overlays
+  tOv.innerHTML = "";
+  nle.overlays.forEach(ov => {
+    tOv.appendChild(makeTrackBlock("overlay", "ov", ov.id, ov.start, ov.end, ov.name || "Overlay", (ns, ne) => {
+      ov.start = ns; ov.end = ne;
+    }));
+  });
+
+  // Track 1: Main Video Segments
+  tVid.innerHTML = "";
+  nle.videoSegments.forEach(seg => {
+    const lbl = seg.label + " (" + fmtTC(seg.timelineEnd - seg.timelineStart) + ")";
+    tVid.appendChild(makeTrackBlock("video", "vid", seg.id, seg.timelineStart, seg.timelineEnd, lbl, (ns, ne, mode) => {
+      if (mode === "left") {
+        const diff = ns - seg.timelineStart;
+        seg.sourceStart = Math.max(0, seg.sourceStart + diff);
+        recalcVideoTimeline();
+      } else if (mode === "right") {
+        const maxSrc = state.trim.dur || 99999;
+        const diff = ne - seg.timelineEnd;
+        seg.sourceEnd = Math.min(maxSrc, Math.max(seg.sourceStart + 0.2, seg.sourceEnd + diff));
+        recalcVideoTimeline();
+      }
+    }));
+  });
+
+  updateEditorPlayheadUI(nle.playheadTl);
+  renderNLECanvasOverlays();
+}
+
+function initNLEInteractions() {
+  const canvas = $("nle-canvas");
+  const ruler = $("nle-ruler");
+  const ph = $("nle-playhead");
+  if (!canvas || !ruler || !ph) return;
+
+  const scrubAtClientX = clientX => {
+    const rect = canvas.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    seekEditorPlayer(frac * nle.totalDur, false);
+  };
+
+  const startScrub = ev => {
+    ev.preventDefault();
+    state.ed.draggingPlayhead = true;
+    ph.classList.add("dragging");
+    scrubAtClientX(ev.clientX);
+    const onMove = mv => scrubAtClientX(mv.clientX);
+    const onUp = () => {
+      state.ed.draggingPlayhead = false;
+      ph.classList.remove("dragging");
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+  ruler.addEventListener("pointerdown", startScrub);
+  ph.addEventListener("pointerdown", startScrub);
+
+  const stage = $("ed-nle-stage");
+  if (stage) {
+    stage.addEventListener("pointerdown", ev => {
+      if (ev.target === stage) {
+        nle.selected = null;
+        renderNLETimeline();
+        syncInspectorSelection();
+      }
+    });
+  }
+}
+initNLEInteractions();
+
+function renderNLECanvasOverlays() {
+  const stage = $("ed-nle-stage");
+  if (!stage) return;
+  const t = nle.playheadTl;
+  stage.innerHTML = "";
+
+  const attachCanvasTransform = (el, layerObj, trackName) => {
+    const isSel = nle.selected && nle.selected.track === trackName && nle.selected.id === layerObj.id;
+    if (isSel) {
+      el.classList.add("selected");
+      ["nw", "ne", "sw", "se"].forEach(corner => {
+        const h = document.createElement("div");
+        h.className = "nle-bbox-handle " + corner;
+        h.addEventListener("pointerdown", ev => {
+          ev.stopPropagation();
+          const x0 = ev.clientX;
+          const origScale = Number(layerObj.scale || 1);
+          const onMove = mv => {
+            const delta = (corner.includes("e") ? 1 : -1) * (mv.clientX - x0) / 140;
+            layerObj.scale = Math.max(0.25, Math.min(3.5, Number((origScale + delta).toFixed(2))));
+            el.style.transform = `translate(-50%, -50%) rotate(${layerObj.rotation || 0}deg) scale(${layerObj.scale})`;
+            syncInspectorSelection();
+          };
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            buildEditorTimelineState();
+          };
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+        });
+        el.appendChild(h);
+      });
+    }
+
+    el.addEventListener("pointerdown", ev => {
+      if (ev.target.classList.contains("nle-bbox-handle")) return;
+      ev.stopPropagation();
+      nle.selected = { track: trackName, id: layerObj.id };
+      renderNLETimeline();
+      syncInspectorSelection();
+      const rect = stage.getBoundingClientRect();
+      const x0 = ev.clientX, y0 = ev.clientY;
+      const ox = layerObj.x, oy = layerObj.y;
+      const onMove = mv => {
+        layerObj.x = Math.max(5, Math.min(95, Number((ox + ((mv.clientX - x0) / Math.max(1, rect.width)) * 100).toFixed(1))));
+        layerObj.y = Math.max(5, Math.min(95, Number((oy + ((mv.clientY - y0) / Math.max(1, rect.height)) * 100).toFixed(1))));
+        el.style.left = layerObj.x + "%";
+        el.style.top = layerObj.y + "%";
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        buildEditorTimelineState();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    });
+  };
+
+  // Render active Overlays (Track 2)
+  nle.overlays.filter(o => t >= o.start && t <= o.end).forEach(ov => {
+    const el = document.createElement("div");
+    el.className = "ed-nle-layer ov-layer";
+    el.style.left = ov.x + "%";
+    el.style.top = ov.y + "%";
+    el.style.opacity = (ov.opacity ?? 100) / 100;
+    el.style.transform = `translate(-50%, -50%) rotate(${ov.rotation || 0}deg) scale(${ov.scale || 1})`;
+    if (ov.media_type === "video") {
+      el.innerHTML = `<video src="${esc(ov.url)}" muted loop autoplay playsinline></video>`;
+    } else {
+      el.innerHTML = `<img src="${esc(ov.url)}" alt="">`;
+    }
+    attachCanvasTransform(el, ov, "overlay");
+    stage.appendChild(el);
+  });
+
+  // Render active Text Layers (Track 3)
+  nle.textLayers.filter(tl => t >= tl.start && t <= tl.end).forEach(tl => {
+    const el = document.createElement("div");
+    el.className = "ed-nle-layer text-layer";
+    el.style.left = tl.x + "%";
+    el.style.top = tl.y + "%";
+    el.style.fontFamily = `"${tl.font}", sans-serif`;
+    el.style.fontSize = (tl.size || 28) + "px";
+    el.style.fontWeight = "800";
+    el.style.color = tl.color || "#ffffff";
+    el.style.textAlign = tl.align || "center";
+    el.style.opacity = (tl.opacity ?? 100) / 100;
+    el.style.backgroundColor = tl.bgNone ? "transparent" : (tl.bg || "#2563eb");
+    if ((tl.strokeW || 0) > 0) {
+      el.style.webkitTextStroke = `${tl.strokeW}px ${tl.strokeColor || "#000000"}`;
+    }
+    el.style.transform = `translate(-50%, -50%) rotate(${tl.rotation || 0}deg) scale(${tl.scale || 1})`;
+    el.textContent = tl.text || "Teks Kustom";
+    attachCanvasTransform(el, tl, "text");
+    stage.appendChild(el);
+  });
+}
+
+function syncInspectorSelection() {
+  const sel = nle.selected;
+  const txtObj = sel && sel.track === "text" ? nle.textLayers.find(x => x.id === sel.id) : null;
+  const ovObj = sel && sel.track === "overlay" ? nle.overlays.find(x => x.id === sel.id) : null;
+
+  $("txt-props-empty").classList.toggle("hidden", !!txtObj);
+  $("txt-props-form").classList.toggle("hidden", !txtObj);
+  if (txtObj) {
+    $("txt-content").value = txtObj.text;
+    $("txt-font").value = txtObj.font;
+    $("txt-size").value = txtObj.size;
+    $("txt-color").value = txtObj.color;
+    $("txt-stroke-w").value = txtObj.strokeW;
+    $("txt-stroke-c").value = txtObj.strokeColor;
+    $("txt-bg").value = txtObj.bg;
+    $("txt-bg-none").checked = !!txtObj.bgNone;
+    $("txt-rot").value = txtObj.rotation;
+    $("txt-rot-val").textContent = txtObj.rotation + "°";
+    $("txt-opacity").value = txtObj.opacity;
+    $("txt-op-val").textContent = txtObj.opacity + "%";
+    document.querySelectorAll("#txt-align-pills .pill").forEach(b => b.classList.toggle("selected", b.dataset.a === txtObj.align));
+  }
+
+  $("ov-props-empty").classList.toggle("hidden", !!ovObj);
+  $("ov-props-form").classList.toggle("hidden", !ovObj);
+  if (ovObj) {
+    const scPct = Math.round((ovObj.scale || 1) * 100);
+    $("ov-scale").value = scPct;
+    $("ov-scale-val").textContent = scPct + "%";
+    $("ov-rot").value = ovObj.rotation || 0;
+    $("ov-rot-val").textContent = (ovObj.rotation || 0) + "°";
+    $("ov-opacity").value = ovObj.opacity ?? 100;
+    $("ov-op-val").textContent = (ovObj.opacity ?? 100) + "%";
+  }
 }
 
 async function initEditorPreview(startSec) {
@@ -1589,11 +1988,11 @@ async function initEditorPreview(startSec) {
         state.trim.dur = vEl.duration;
         renderEditorTrimmer();
       }
-      try { vEl.currentTime = startSec; } catch {}
-      updateEditorPlayheadUI(startSec);
+      const mapped = tlToSourceTime(nle.playheadTl);
+      try { vEl.currentTime = mapped.srcSec; } catch {}
+      updateEditorPlayheadUI(nle.playheadTl);
     };
     vEl.onplay = () => startEditorPlayheadLoop();
-    vEl.ontimeupdate = () => updateEditorPlayheadUI(vEl.currentTime || 0);
   } else if (state.trim.ytId) {
     vEl.classList.add("hidden");
     vEl.removeAttribute("src");
@@ -1639,14 +2038,71 @@ $("btn-ed-play").onclick = () => {
     updateEditorPlayBtn(false);
     return;
   }
-  const s = Math.max(0, parseFloat($("in-start").value) || 0);
-  const e = Math.max(s + 1, parseFloat($("in-end").value) || 1);
-  const cur = state.ed.playheadSec != null ? state.ed.playheadSec : s;
-  state.ed.playFromInside = cur >= s && cur < e;
+  const cur = nle.playheadTl >= nle.totalDur - 0.05 ? 0 : nle.playheadTl;
+  state.ed.playFromInside = true;
   state.ed.playing = true;
   seekEditorPlayer(cur, true);
   updateEditorPlayBtn(true);
   startEditorPlayheadLoop();
+};
+
+$("btn-ed-prev-frame").onclick = () => seekEditorPlayer(nle.playheadTl - (1 / 30), false);
+$("btn-ed-next-frame").onclick = () => seekEditorPlayer(nle.playheadTl + (1 / 30), false);
+
+$("btn-ed-split").onclick = () => {
+  const t = nle.playheadTl;
+  if (nle.selected && nle.selected.track === "text") {
+    const idx = nle.textLayers.findIndex(x => x.id === nle.selected.id);
+    if (idx >= 0 && t > nle.textLayers[idx].start + 0.2 && t < nle.textLayers[idx].end - 0.2) {
+      const orig = nle.textLayers[idx];
+      const copy = { ...orig, id: nleId("txt"), start: Number(t.toFixed(2)) };
+      orig.end = Number(t.toFixed(2));
+      nle.textLayers.splice(idx + 1, 0, copy);
+      renderNLETimeline(); buildEditorTimelineState();
+      return;
+    }
+  }
+  const hitIdx = nle.videoSegments.findIndex(s => t > s.timelineStart + 0.25 && t < s.timelineEnd - 0.25);
+  if (hitIdx < 0) return;
+  const seg = nle.videoSegments[hitIdx];
+  const cutSrc = Number((seg.sourceStart + (t - seg.timelineStart)).toFixed(3));
+  const segA = { ...seg, sourceEnd: cutSrc };
+  const segB = { id: nleId("vid"), sourceStart: cutSrc, sourceEnd: seg.sourceEnd, timelineStart: 0, timelineEnd: 0, label: "" };
+  nle.videoSegments.splice(hitIdx, 1, segA, segB);
+  nle.selected = { track: "video", id: segB.id };
+  recalcVideoTimeline();
+  renderNLETimeline();
+};
+
+$("btn-ed-del-seg").onclick = () => {
+  const sel = nle.selected;
+  if (!sel) return;
+  if (sel.track === "text") {
+    nle.textLayers = nle.textLayers.filter(x => x.id !== sel.id);
+    nle.selected = null;
+  } else if (sel.track === "overlay") {
+    nle.overlays = nle.overlays.filter(x => x.id !== sel.id);
+    nle.selected = null;
+  } else if (sel.track === "video") {
+    if (nle.videoSegments.length <= 1) return alert("Minimal harus tersisa 1 segmen video utama.");
+    nle.videoSegments = nle.videoSegments.filter(x => x.id !== sel.id);
+    nle.selected = null;
+    recalcVideoTimeline();
+  }
+  renderNLETimeline();
+  syncInspectorSelection();
+  buildEditorTimelineState();
+};
+
+$("ed-ripple-chk").onchange = () => {
+  nle.ripple = $("ed-ripple-chk").checked;
+  recalcVideoTimeline();
+  renderNLETimeline();
+};
+
+$("ed-zoom-slider").oninput = () => {
+  nle.zoomPct = parseInt($("ed-zoom-slider").value || "100", 10);
+  renderNLETimeline();
 };
 
 if ($("btn-ed-loop")) {
@@ -1691,25 +2147,141 @@ if ($("btn-ed-safezone")) {
 }
 if ($("btn-ed-zoom-in")) {
   $("btn-ed-zoom-in").onclick = () => {
-    state.ed.half = Math.max(20, Math.round(state.ed.half * 0.5));
-    renderEditorTrimmer();
+    nle.zoomPct = Math.min(400, nle.zoomPct + 25);
+    $("ed-zoom-slider").value = String(nle.zoomPct);
+    renderNLETimeline();
   };
 }
 if ($("btn-ed-zoom-out")) {
   $("btn-ed-zoom-out").onclick = () => {
-    const dur = Math.max(60, state.trim.dur || 600);
-    state.ed.half = Math.min(dur / 2, Math.round(state.ed.half * 2));
-    renderEditorTrimmer();
+    nle.zoomPct = Math.max(25, nle.zoomPct - 25);
+    $("ed-zoom-slider").value = String(nle.zoomPct);
+    renderNLETimeline();
   };
 }
 
+// Inspector Teks Kustom & Overlay handlers
+$("btn-nle-add-text").onclick = () => {
+  const st = Math.max(0, Math.min(nle.totalDur - 0.5, nle.playheadTl));
+  const en = Math.min(nle.totalDur, st + 4.0);
+  const obj = {
+    id: nleId("txt"), start: Number(st.toFixed(2)), end: Number(en.toFixed(2)),
+    text: "TEKS BARU", font: "Montserrat", size: 28, color: "#ffffff",
+    strokeW: 2, strokeColor: "#000000", bg: "#2563eb", bgNone: true,
+    align: "center", x: 50, y: 28, scale: 1, rotation: 0, opacity: 100,
+  };
+  nle.textLayers.push(obj);
+  nle.selected = { track: "text", id: obj.id };
+  renderNLETimeline();
+  syncInspectorSelection();
+  buildEditorTimelineState();
+};
+
+const bindTxtInput = (id, fn) => {
+  const el = $(id);
+  if (!el) return;
+  el.addEventListener("input", () => {
+    if (!nle.selected || nle.selected.track !== "text") return;
+    const obj = nle.textLayers.find(x => x.id === nle.selected.id);
+    if (!obj) return;
+    fn(obj, el);
+    renderNLECanvasOverlays();
+    renderNLETimeline();
+    buildEditorTimelineState();
+  });
+};
+bindTxtInput("txt-content", (o, el) => { o.text = el.value; });
+bindTxtInput("txt-font", (o, el) => { o.font = el.value; });
+bindTxtInput("txt-size", (o, el) => { o.size = Math.max(12, Math.min(120, parseInt(el.value || "28", 10))); });
+bindTxtInput("txt-color", (o, el) => { o.color = el.value; });
+bindTxtInput("txt-stroke-w", (o, el) => { o.strokeW = parseFloat(el.value || "0"); });
+bindTxtInput("txt-stroke-c", (o, el) => { o.strokeColor = el.value; });
+bindTxtInput("txt-bg", (o, el) => { o.bg = el.value; });
+bindTxtInput("txt-bg-none", (o, el) => { o.bgNone = el.checked; });
+bindTxtInput("txt-rot", (o, el) => { o.rotation = parseInt(el.value || "0", 10); $("txt-rot-val").textContent = o.rotation + "°"; });
+bindTxtInput("txt-opacity", (o, el) => { o.opacity = parseInt(el.value || "100", 10); $("txt-op-val").textContent = o.opacity + "%"; });
+
+document.querySelectorAll("#txt-align-pills .pill").forEach(b => {
+  b.onclick = () => {
+    if (!nle.selected || nle.selected.track !== "text") return;
+    const obj = nle.textLayers.find(x => x.id === nle.selected.id);
+    if (!obj) return;
+    obj.align = b.dataset.a;
+    syncInspectorSelection();
+    renderNLECanvasOverlays();
+    buildEditorTimelineState();
+  };
+});
+$("btn-nle-del-text").onclick = () => $("btn-ed-del-seg").click();
+
+$("btn-nle-add-ov").onclick = () => $("ov-file").click();
+$("ov-file").onchange = async () => {
+  const f = $("ov-file").files[0];
+  if (!f) return;
+  const localUrl = URL.createObjectURL(f);
+  const isVid = /\.(mp4|mov)$/i.test(f.name);
+  const st = Math.max(0, Math.min(nle.totalDur - 0.5, nle.playheadTl));
+  const en = Math.min(nle.totalDur, st + 5.0);
+  const ovObj = {
+    id: nleId("ov"), start: Number(st.toFixed(2)), end: Number(en.toFixed(2)),
+    url: localUrl, file_id: "", media_type: isVid ? "video" : "image",
+    name: f.name, x: 50, y: 30, scale: 1, rotation: 0, opacity: 100,
+  };
+  nle.overlays.push(ovObj);
+  nle.selected = { track: "overlay", id: ovObj.id };
+  renderNLETimeline();
+  syncInspectorSelection();
+
+  $("ov-upload-msg").textContent = "Mengupload overlay " + f.name + "...";
+  $("ov-upload-msg").classList.remove("hidden");
+  try {
+    const fd = new FormData();
+    fd.append("file", f);
+    const r = await fetch("/api/album/visual", { method: "POST", body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.file_id) {
+      ovObj.file_id = j.file_id;
+      $("ov-upload-msg").textContent = "Overlay siap: " + f.name;
+    } else {
+      $("ov-upload-msg").textContent = j.detail || "Preview lokal aktif.";
+    }
+  } catch {
+    $("ov-upload-msg").textContent = "Preview lokal aktif.";
+  }
+  $("ov-file").value = "";
+  buildEditorTimelineState();
+};
+
+const bindOvInput = (id, fn) => {
+  const el = $(id);
+  if (!el) return;
+  el.addEventListener("input", () => {
+    if (!nle.selected || nle.selected.track !== "overlay") return;
+    const obj = nle.overlays.find(x => x.id === nle.selected.id);
+    if (!obj) return;
+    fn(obj, el);
+    renderNLECanvasOverlays();
+    buildEditorTimelineState();
+  });
+};
+bindOvInput("ov-scale", (o, el) => { const v = parseInt(el.value || "100", 10); o.scale = v / 100; $("ov-scale-val").textContent = v + "%"; });
+bindOvInput("ov-rot", (o, el) => { o.rotation = parseInt(el.value || "0", 10); $("ov-rot-val").textContent = o.rotation + "°"; });
+bindOvInput("ov-opacity", (o, el) => { o.opacity = parseInt(el.value || "100", 10); $("ov-op-val").textContent = o.opacity + "%"; });
+$("btn-nle-del-ov").onclick = () => $("btn-ed-del-seg").click();
+
 function onEditorTimeInput(shouldSeek = false) {
-  updateEditorDurBadge();
   const s = parseFloat($("in-start").value);
   const e = parseFloat($("in-end").value);
-  if (!isNaN(s) && !isNaN(e) && e - s >= 1 && s >= 0) {
+  if (!isNaN(s) && !isNaN(e) && e - s >= 0.5 && s >= 0 && nle.videoSegments.length) {
+    nle.videoSegments[0].sourceStart = s;
+    nle.videoSegments[nle.videoSegments.length - 1].sourceEnd = Math.max(
+      nle.videoSegments[nle.videoSegments.length - 1].sourceStart + 0.5, e
+    );
+    recalcVideoTimeline();
     renderEditorTrimmer();
-    if (shouldSeek) seekEditorPlayer(s, false);
+    if (shouldSeek) seekEditorPlayer(0, false);
+  } else {
+    updateEditorDurBadge();
   }
 }
 $("in-start").addEventListener("input", () => onEditorTimeInput(false));
@@ -1726,6 +2298,7 @@ function pillGroup(id, key) {
       state.opts[key] = b.dataset.v;
       box.querySelectorAll(".pill").forEach(x => x.classList.toggle("selected", x === b));
       renderEditorLivePreview();
+      buildEditorTimelineState();
     };
   });
 }
@@ -1747,6 +2320,7 @@ function syncPills() {
       document.querySelectorAll("#color-swatches .sw").forEach(x =>
         x.classList.toggle("selected", x === b));
       renderEditorLivePreview();
+      buildEditorTimelineState();
     };
   });
 }
@@ -1770,6 +2344,24 @@ async function openEditor(i, manualClip = null) {
     '<div class="hook">"' + esc(stripEmoji(c.hook)) + '"</div>';
   $("in-start").value = c.start;
   $("in-end").value = c.end;
+  nle.zoomPct = 100;
+  if ($("ed-zoom-slider")) $("ed-zoom-slider").value = "100";
+  nle.ripple = true;
+  if ($("ed-ripple-chk")) $("ed-ripple-chk").checked = true;
+  nle.selected = null;
+  nle.textLayers = [];
+  nle.overlays = [];
+  nle.videoSegments = [{
+    id: nleId("vid"),
+    sourceStart: Number(c.start),
+    sourceEnd: Number(c.end),
+    timelineStart: 0,
+    timelineEnd: Number(Math.max(1, c.end - c.start).toFixed(3)),
+    label: "Segmen 1",
+  }];
+  nle.playheadTl = 0;
+  recalcVideoTimeline();
+  syncInspectorSelection();
   initEditorPreview(c.start);
   renderEditorTrimmer();
   try {
@@ -1911,6 +2503,8 @@ $("btn-render").onclick = async () => {
       watermark_text: $("in-wmtext").value.trim(),
       watermark_pos: state.opts.wmpos,
       watermark_image_data: state.wmImageData,
+      timeline: buildEditorTimelineState(),
+      timeline_state: buildEditorTimelineState(),
     });
     const res = await pollJob(job_id, $("render-bar"), $("render-msg"), {
       stageEl: $("render-stage"), pctEl: $("render-pct"),

@@ -83,6 +83,9 @@ class RenderReq(BaseModel):
     watermark_text: str = ""
     watermark_pos: str = "top-right"   # 4 sudut
     watermark_image_data: str | None = None  # data URL base64 (png/jpg/webp/gif)
+    # --- NLE Multi-Track timeline ---
+    timeline: dict | None = None
+    timeline_state: dict | None = None
 
 
 class SettingsReq(BaseModel):
@@ -570,6 +573,93 @@ def do_render(jid, req: RenderReq):
                 mp4 = pipeline.download_video(
                     vid, proj["url"], max_height=max_h, progress_cb=_on_dl_prog)
                 src_offset = 0.0
+
+        suffix = fmt.replace(":", "x")
+        tl_data = req.timeline or req.timeline_state
+        tl_segs = (tl_data or {}).get("video_segments") or []
+        tl_ovs = (tl_data or {}).get("overlays") or []
+        tl_txts = (tl_data or {}).get("text_layers") or []
+        is_nle = bool(tl_data and (len(tl_segs) > 1 or tl_ovs or tl_txts))
+
+        if is_nle:
+            # --- Jalur NLE Multi-Track Compositing ---
+            norm_segs = []
+            for sg in tl_segs or [{"start": s, "end": e}]:
+                ss = max(0.0, float(sg.get("start") if sg.get("start") is not None else (sg.get("sourceStart") or 0)) - src_offset)
+                ee = max(ss + 0.2, float(sg.get("end") if sg.get("end") is not None else (sg.get("sourceEnd") or (ss + 1.0))) - src_offset)
+                norm_segs.append({"start": ss, "end": ee})
+
+            # Resolusi path overlay lokal (file_path atau file_id)
+            resolved_ovs = []
+            for ov in tl_ovs:
+                fp = str(ov.get("file_path") or "").strip()
+                if not fp and ov.get("file_id"):
+                    found_p = _find_upload_file(ov["file_id"], ALLOWED_VIDEO_EXTS | ALLOWED_IMAGE_EXTS)
+                    if found_p:
+                        fp = str(found_p)
+                if fp and Path(fp).exists():
+                    resolved_ovs.append({**ov, "file_path": fp})
+
+            # Subtitle .ass disesuaikan terhadap segmen yang dipotong & digabung
+            ass_path, srt_path = None, None
+            if req.subtitle_enabled:
+                raw_off = req.subtitle_offset_ms if req.subtitle_offset_ms is not None else int(settings.get("subtitle_offset_ms") or 0)
+                offset_sec = max(-2000, min(2000, int(raw_off))) / 1000.0
+                hcolor = req.highlight_color if req.highlight_color in subtitles.HIGHLIGHT_COLORS else "yellow"
+                preset = req.social_preset if req.social_preset in subtitles.SOCIAL_PRESETS else "shorts"
+                src_segs = proj["segments"] or pipeline.load_cached_captions(vid) or []
+                nle_words = []
+                tl_cursor = 0.0
+                for sg in norm_segs:
+                    orig_s = sg["start"] + src_offset
+                    orig_e = sg["end"] + src_offset
+                    seg_w = subtitles.segments_to_words_in_range(src_segs, orig_s, orig_e)
+                    for ws0, we0, wtxt in seg_w:
+                        nle_words.append((tl_cursor + (ws0 - orig_s), tl_cursor + (we0 - orig_s), wtxt))
+                    tl_cursor += (sg["end"] - sg["start"])
+                if nle_words:
+                    base = f"{vid}_{clip_tag}_{suffix}_nle"
+                    ass_path = str(pipeline.DATA / f"{base}.ass")
+                    subtitles.build(ass_path, style=req.subtitle_style,
+                                    size=req.subtitle_size, position=req.subtitle_position,
+                                    words=nle_words, clip_offset=0.0, offset_sec=offset_sec,
+                                    highlight_color=hcolor, preset=preset)
+                    srt_path = str(pipeline.DATA / f"{base}.srt")
+                    subtitles.build_srt(srt_path, words=nle_words, clip_offset=0.0, offset_sec=offset_sec)
+
+            split = req.split if req.split in ("left", "right", "podcast") else None
+            do_music = req.music if req.music is not None else bool(settings.get("music"))
+            out = pipeline.DATA / f"{vid}_{clip_tag}_nle_{uuid.uuid4().hex[:6]}_{suffix}.mp4"
+            nle_res = pipeline.render_nle_timeline(
+                video_path=mp4, out_path=out,
+                video_segments=norm_segs, overlays=resolved_ovs, text_layers=tl_txts,
+                format=fmt, crop_position=req.crop_position, ass_path=ass_path,
+                music=do_music, split=split, bg_blur=bool(req.bg_blur),
+                watermark_text=req.watermark_text or None, watermark_pos=req.watermark_pos,
+                progress_cb=lambda p, m: setp(jid, p, m, stage="rendering"),
+            )
+            desc = analyzer.make_description(title, clip, info, req.hashtags or None)
+            db.save_render(req.project_id, req.clip_index, s, e, fmt, title, out.name)
+            db.update_project_status(req.project_id, "completed")
+            result = {
+                "file": f"/api/download/{out.name}",
+                "filename": out.name,
+                "title": title,
+                "description": desc,
+                "duration": nle_res["duration"],
+                "format": fmt,
+                "start": s, "end": e,
+                "nle_segments": len(norm_segs),
+                "nle_overlays": len(resolved_ovs),
+                "nle_texts": len(tl_txts),
+            }
+            if srt_path:
+                result["srt"] = f"/api/download/{Path(srt_path).name}"
+            if ass_path:
+                result["ass"] = f"/api/download/{Path(ass_path).name}"
+            jobs[jid].update(status="done", stage="done", progress=100, message="Selesai", updated_at=time.time(), result=result)
+            return
+
         # s_vid/e_vid adalah posisi pada file mp4 yang diunduh (0-based jika download_video_range)
         s_vid = max(0.0, s - src_offset)
         e_vid = max(s_vid + 1.0, e - src_offset)
@@ -1106,6 +1196,13 @@ def api_project_media(pid: str):
 @app.post("/api/render")
 def api_render(req: RenderReq):
     jid = new_job("render")
+    executor.submit(do_render, jid, req)
+    return {"job_id": jid}
+
+
+@app.post("/api/render-nle")
+def api_render_nle(req: RenderReq):
+    jid = new_job("render_nle")
     executor.submit(do_render, jid, req)
     return {"job_id": jid}
 

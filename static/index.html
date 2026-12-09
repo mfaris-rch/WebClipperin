@@ -8,8 +8,8 @@
 <link rel="shortcut icon" href="/static/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=4.3">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Bebas+Neue&family=Cinzel:wght@600;800&family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Montserrat:wght@600;700;800;900&family=Oswald:wght@500;700&family=Playfair+Display:wght@600;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=5.0">
 </head>
 <body>
 <header class="topbar">
@@ -651,6 +651,9 @@
                 <div class="ed-vp-tag" id="ed-vp-tag">9:16 · Tengah</div>
                 <div id="ed-split-line" class="ed-split-line hidden"></div>
 
+                <!-- Interactive NLE Canvas Stage (Overlays + Custom Text + Bounding Box) -->
+                <div id="ed-nle-stage" class="ed-nle-stage"></div>
+
                 <!-- Live Watermark Preview -->
                 <div id="ed-wm-preview" class="ed-wm-preview hidden top-right"></div>
 
@@ -672,58 +675,103 @@
           </div>
         </div>
 
-        <!-- Bottom Timeline Dock + Interactive Blue Playhead -->
+        <!-- Bottom NLE Multi-Track Timeline Dock + Frame-Accurate Blue Playhead -->
         <div class="timeline-dock">
           <div class="dock-toolbar">
             <div class="dock-left">
+              <button id="btn-ed-prev-frame" class="ghost sm" title="Mundur 1 Frame (-1/30 dtk)">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="5" x2="6" y2="19"/><polygon points="18 5 8 12 18 19 18 5"/></svg>
+              </button>
               <button id="btn-ed-play" class="primary sm">
                 <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                 <span>Play</span>
               </button>
-              <span id="ed-time-readout" class="dock-time">0:00 / 0:00</span>
+              <button id="btn-ed-next-frame" class="ghost sm" title="Maju 1 Frame (+1/30 dtk)">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 5 16 12 6 19 6 5"/><line x1="18" y1="5" x2="18" y2="19"/></svg>
+              </button>
+              <span id="ed-time-readout" class="dock-time mono">00:00:00 (0.00s) / 00:00:00</span>
             </div>
             <div class="dock-right">
+              <button id="btn-ed-split" class="ghost sm" title="Potong/Split segmen di posisi playhead">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+                Split
+              </button>
+              <button id="btn-ed-del-seg" class="ghost sm" title="Hapus segmen/layer terpilih">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+                Hapus
+              </button>
+              <label class="nle-ripple-lbl" title="Geser otomatis segmen kanan saat segmen tengah dihapus">
+                <input type="checkbox" id="ed-ripple-chk" checked>
+                <span>Ripple</span>
+              </label>
               <button id="btn-ed-loop" class="ghost sm" title="Ulangi putar area klip">
                 <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
                 Loop
               </button>
-              <button id="btn-ed-set-start" class="ghost sm" title="Set titik Mulai ke posisi garis biru">
-                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="4" x2="5" y2="20"/><polyline points="19 6 9 12 19 18"/></svg>
-                Set Mulai
-              </button>
-              <button id="btn-ed-set-end" class="ghost sm" title="Set titik Selesai ke posisi garis biru">
-                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="4" x2="19" y2="20"/><polyline points="5 6 15 12 5 18"/></svg>
-                Set Selesai
-              </button>
+              <button id="btn-ed-set-start" class="ghost sm hidden" title="Set titik Mulai">Set Mulai</button>
+              <button id="btn-ed-set-end" class="ghost sm hidden" title="Set titik Selesai">Set Selesai</button>
               <div class="dock-precision">
-                <input id="in-start" type="number" step="0.5" min="0" title="Mulai (detik)" aria-label="Mulai (detik)">
+                <input id="in-start" type="number" step="0.03" min="0" title="Mulai (detik)" aria-label="Mulai (detik)">
                 <span class="muted small">-</span>
-                <input id="in-end" type="number" step="0.5" min="1" title="Selesai (detik)" aria-label="Selesai (detik)">
+                <input id="in-end" type="number" step="0.03" min="0.5" title="Selesai (detik)" aria-label="Selesai (detik)">
               </div>
-              <button id="btn-ed-zoom-in" class="ghost sm" title="Zoom In Timeline">
-                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
-              </button>
-              <button id="btn-ed-zoom-out" class="ghost sm" title="Zoom Out Timeline">
-                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
-              </button>
+              <div class="nle-zoom-wrap">
+                <button id="btn-ed-zoom-out" class="ghost sm" title="Zoom Out Timeline">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                </button>
+                <input id="ed-zoom-slider" type="range" min="25" max="400" step="25" value="100" title="Zoom Timeline (25%-400%)">
+                <span id="ed-zoom-pct" class="mono muted small">100%</span>
+                <button id="btn-ed-zoom-in" class="ghost sm" title="Zoom In Timeline">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                </button>
+              </div>
             </div>
           </div>
 
-          <div id="ed-heatmap-wrap"></div>
+          <div class="nle-shell">
+            <div class="nle-track-labels">
+              <div class="nle-lbl-head mono">30fps</div>
+              <div class="nle-lbl-row"><span class="nle-badge txt">T3</span> Teks</div>
+              <div class="nle-lbl-row"><span class="nle-badge ov">T2</span> Overlay</div>
+              <div class="nle-lbl-row"><span class="nle-badge vid">T1</span> Video</div>
+            </div>
+            <div id="nle-scroll" class="nle-scroll">
+              <div id="nle-canvas" class="nle-canvas">
+                <div id="nle-ruler" class="nle-ruler"></div>
+                <div id="nle-track-text" class="nle-track nle-track-text"></div>
+                <div id="nle-track-overlay" class="nle-track nle-track-overlay"></div>
+                <div id="nle-track-video" class="nle-track nle-track-video"></div>
+                <div id="nle-playhead" class="nle-playhead">
+                  <div class="ph-head"></div>
+                  <div class="ph-line"></div>
+                  <div class="ph-tip mono">00:00:00</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="ed-heatmap-wrap" class="hidden"></div>
           <div class="trim-scale muted small">
-            <span id="ed-trim-min-lbl">0:00</span>
-            <span id="ed-trim-range-lbl">Geser garis biru untuk preview, atau 2 garis putih untuk potong</span>
-            <span id="ed-trim-max-lbl">0:00</span>
+            <span id="ed-trim-min-lbl" class="mono">00:00:00</span>
+            <span id="ed-trim-range-lbl">Klik penggaris/track untuk scrub presisi frame · Split untuk potong segmen</span>
+            <span id="ed-trim-max-lbl" class="mono">00:00:00</span>
           </div>
         </div>
       </div>
 
       <!-- Panel Kanan: Inspector Sidebar (3 Tab: Subtitle, Framing, Audio & Brand) + Sticky Render Button -->
       <aside class="studio-inspector">
-        <div class="inspector-tabs" id="inspector-tabs">
+        <div class="inspector-tabs nle-itabs" id="inspector-tabs">
           <button class="itab active" data-tab="sub">
             <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
             Subtitle
+          </button>
+          <button class="itab" data-tab="text">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+            Teks
+          </button>
+          <button class="itab" data-tab="overlay">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            Overlay
           </button>
           <button class="itab" data-tab="frame">
             <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
@@ -731,7 +779,7 @@
           </button>
           <button class="itab" data-tab="brand">
             <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-            Audio &amp; Brand
+            Audio
           </button>
         </div>
 
@@ -817,7 +865,100 @@
             </div>
           </div>
 
-          <!-- TAB 2: Framing -->
+          <!-- TAB 2: Teks Kustom (Google Fonts + Outline + Pill + Transform) -->
+          <div class="itab-pane hidden" data-pane="text">
+            <button id="btn-nle-add-text" type="button" class="primary sm" style="width:100%">+ Tambah Teks Kustom</button>
+            <div id="txt-props-empty" class="muted small" style="margin-top:10px">Klik "+ Tambah Teks Kustom" atau pilih blok teks di Track T3 / kanvas preview untuk mengedit.</div>
+            <div id="txt-props-form" class="hidden">
+              <label for="txt-content">Isi Teks</label>
+              <textarea id="txt-content" rows="2" placeholder="Tulis teks..."></textarea>
+              <label for="txt-font">Font (Google Fonts)</label>
+              <select id="txt-font">
+                <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+                <option value="Montserrat">Montserrat</option>
+                <option value="Anton">Anton</option>
+                <option value="Bebas Neue">Bebas Neue</option>
+                <option value="Oswald">Oswald</option>
+                <option value="Poppins">Poppins</option>
+                <option value="Playfair Display">Playfair Display</option>
+                <option value="Bangers">Bangers</option>
+                <option value="Cinzel">Cinzel</option>
+                <option value="JetBrains Mono">JetBrains Mono</option>
+                <option value="Inter">Inter</option>
+              </select>
+              <div class="grid2">
+                <div>
+                  <label for="txt-size">Ukuran Font</label>
+                  <input id="txt-size" type="number" min="12" max="120" value="28">
+                </div>
+                <div>
+                  <label for="txt-color">Warna Teks</label>
+                  <input id="txt-color" type="color" value="#ffffff" class="nle-color-in">
+                </div>
+              </div>
+              <div class="grid2">
+                <div>
+                  <label for="txt-stroke-w">Outline (px)</label>
+                  <input id="txt-stroke-w" type="number" min="0" max="12" step="0.5" value="2">
+                </div>
+                <div>
+                  <label for="txt-stroke-c">Warna Outline</label>
+                  <input id="txt-stroke-c" type="color" value="#000000" class="nle-color-in">
+                </div>
+              </div>
+              <div class="grid2">
+                <div>
+                  <label for="txt-bg">Background Pill</label>
+                  <input id="txt-bg" type="color" value="#2563eb" class="nle-color-in">
+                </div>
+                <div style="display:flex;align-items:flex-end;padding-bottom:6px">
+                  <label class="check" style="margin:0"><input type="checkbox" id="txt-bg-none" checked><span>Tanpa Latar</span></label>
+                </div>
+              </div>
+              <label>Perataan Teks</label>
+              <div class="pills" id="txt-align-pills">
+                <button type="button" data-a="left" class="pill">Kiri</button>
+                <button type="button" data-a="center" class="pill selected">Tengah</button>
+                <button type="button" data-a="right" class="pill">Kanan</button>
+              </div>
+              <div class="grid2">
+                <div>
+                  <label for="txt-rot">Rotasi (<span id="txt-rot-val">0°</span>)</label>
+                  <input id="txt-rot" type="range" min="-180" max="180" value="0" style="width:100%;accent-color:var(--sky)">
+                </div>
+                <div>
+                  <label for="txt-opacity">Opasitas (<span id="txt-op-val">100%</span>)</label>
+                  <input id="txt-opacity" type="range" min="10" max="100" value="100" style="width:100%;accent-color:var(--sky)">
+                </div>
+              </div>
+              <button id="btn-nle-del-text" type="button" class="ghost sm" style="width:100%;margin-top:10px">Hapus Teks Terpilih</button>
+            </div>
+          </div>
+
+          <!-- TAB 3: Overlay / PIP (Gambar & Video Kedua) -->
+          <div class="itab-pane hidden" data-pane="overlay">
+            <input id="ov-file" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,.mp4,.mov" class="hidden">
+            <button id="btn-nle-add-ov" type="button" class="primary sm" style="width:100%">+ Tambah Overlay (Gambar / Video)</button>
+            <p id="ov-upload-msg" class="muted small hidden" style="margin-top:6px"></p>
+            <div id="ov-props-empty" class="muted small" style="margin-top:10px">Upload gambar (PNG/JPG/WebP) atau video kedua (MP4/MOV) untuk menambah layer PIP di Track T2.</div>
+            <div id="ov-props-form" class="hidden">
+              <label for="ov-scale">Skala (<span id="ov-scale-val">100%</span>)</label>
+              <input id="ov-scale" type="range" min="20" max="250" value="100" style="width:100%;accent-color:var(--sky)">
+              <div class="grid2">
+                <div>
+                  <label for="ov-rot">Rotasi (<span id="ov-rot-val">0°</span>)</label>
+                  <input id="ov-rot" type="range" min="-180" max="180" value="0" style="width:100%;accent-color:var(--sky)">
+                </div>
+                <div>
+                  <label for="ov-opacity">Opasitas (<span id="ov-op-val">100%</span>)</label>
+                  <input id="ov-opacity" type="range" min="10" max="100" value="100" style="width:100%;accent-color:var(--sky)">
+                </div>
+              </div>
+              <button id="btn-nle-del-ov" type="button" class="ghost sm" style="width:100%;margin-top:10px">Hapus Overlay Terpilih</button>
+            </div>
+          </div>
+
+          <!-- TAB 4: Framing -->
           <div class="itab-pane hidden" data-pane="frame">
             <label style="margin-top:4px">Mode Framing <span class="muted small">(khusus 9:16)</span></label>
             <div class="pills" id="layout-pills">
@@ -1161,6 +1302,6 @@
 </div>
 
 <footer><p class="muted small">ClipKu berjalan lokal di komputermu · <span id="app-ver">v3.0.0 Portfolio</span></p></footer>
-<script src="app.js?v=4.4"></script>
+<script src="app.js?v=5.0"></script>
 </body>
 </html>
