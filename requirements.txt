@@ -1,0 +1,15 @@
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+yt-dlp>=2024.8.6
+numpy>=1.26
+
+# --- OPTIONAL (tidak wajib) ---
+# faster-whisper: hanya bila kamu mengaktifkan "Whisper fallback" /
+# "Karaoke per-kata" di Pengaturan. Tanpa ini pun aplikasi jalan penuh
+# memakai caption YouTube + subtitle per-baris.
+# Install manual bila perlu: pip install faster-whisper
+
+# opencv-python-headless: hanya bila kamu mengaktifkan "Smart Crop"
+# (kamera mengikuti wajah) di Pengaturan. Tanpa ini pun aplikasi jalan penuh.
+# Install manual bila perlu: pip install opencv-python-headless

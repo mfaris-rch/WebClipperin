@@ -1,0 +1,558 @@
+{
+  "generated_at": "2026-12-05 20:15:39",
+  "mode": "lite (4-factor heuristic)",
+  "dataset": "dataset.json",
+  "hit_criterion": "overlap >= 10.0s OR IoU >= 0.30 against Top-3 clips",
+  "summary": {
+    "total_videos": 10,
+    "total_queries": 20,
+    "top1_hits": 10,
+    "top1_hit_rate_pct": 50.0,
+    "top3_hits": 19,
+    "top3_hit_rate_pct": 95.0,
+    "mean_best_overlap_sec": 34.7,
+    "mean_best_iou": 0.843
+  },
+  "videos": [
+    {
+      "video_id": "v01_podcast_burnout",
+      "title": "Podcast Psikologi: Kenapa Pekerja Muda Mudah Burnout",
+      "top3_clips": [
+        {
+          "start": 87.8,
+          "end": 126.2,
+          "score": 94,
+          "category": "Surprising"
+        },
+        {
+          "start": 225.8,
+          "end": 266.2,
+          "score": 83,
+          "category": "Advice"
+        },
+        {
+          "start": 195.8,
+          "end": 226.2,
+          "score": 60,
+          "category": "Advice"
+        }
+      ],
+      "queries_hit_top3": 2,
+      "queries_total": 2,
+      "queries": [
+        {
+          "id": "q01",
+          "question": "Momen fakta mengejutkan penyebab utama burnout bukan lembur ada di menit berapa?",
+          "gt": [
+            88.0,
+            126.0
+          ],
+          "hit_top1": true,
+          "hit_top3": true,
+          "matched_rank": 1,
+          "best_overlap_sec": 38.0,
+          "best_iou": 0.99
+        },
+        {
+          "id": "q02",
+          "question": "Momen peringatan 3 tanda bahaya hilang jati diri ada di menit berapa?",
+          "gt": [
+            226.0,
+            266.0
+          ],
+          "hit_top1": false,
+          "hit_top3": true,
+          "matched_rank": 2,
+          "best_overlap_sec": 40.0,
+          "best_iou": 0.99
+        }
+      ]
+    },
+    {
+      "video_id": "v02_gaming_boss",
+      "title": "Live Gaming: Lawan Boss Terakhir Tanpa Upgrade Senjata",
+      "top3_clips": [
+        {
+          "start": 235.8,
+          "end": 268.2,
+          "score": 88,
+          "category": "Surprising"
+        },
+        {
+          "start": 71.8,
+          "end": 110.2,
+          "score": 82,
+          "category": "Funny"
+        },
+        {
+          "start": 199.8,
+          "end": 225.2,
+          "score": 66,
+          "category": "Surprising"
+        }
+      ],
+      "queries_hit_top3": 2,
+      "queries_total": 2,
+      "queries": [
+        {
+          "id": "q03",
+          "question": "Momen paling lucu saat karakter terpental lawan boss ada di menit berapa?",
+          "gt": [
+            72.0,
+            110.0
+          ],
+          "hit_top1": false,
+          "hit_top3": true,
+          "matched_rank": 2,
+          "best_overlap_sec": 38.0,
+          "best_iou": 0.99
+        },
+        {
+          "id": "q04",
+          "question": "Momen trik rahasia mengalahkan boss tanpa damage ada di menit berapa?",
+          "gt": [
+            225.0,
+            268.0
+          ],
+          "hit_top1": true,
+          "hit_top3": true,
+          "matched_rank": 1,
+          "best_overlap_sec": 32.2,
+          "best_iou": 0.745
+        }
+      ]
+    },
+    {
+      "video_id": "v03_ai_interview",
+      "title": "Tips Lolos Interview AI Engineer 2026",
+      "top3_clips": [
+        {
+          "start": 67.8,
+          "end": 110.2,
+          "score": 92,
+          "category": "Educational"
+        },
+        {
+          "start": 249.8,
+          "end": 272.2,
+          "score": 61,
+          "category": "Educational"
+        },
+        {
+          "start": 215.8,
+          "end": 250.2,
+          "score": 60,
+          "category": "Educational"
+        }
+      ],
+      "queries_hit_top3": 2,
+      "queries_total": 2,
+      "queries": [
+        {
+          "id": "q05",
+          "question": "Momen saran berhenti buat chat-with-PDF dan tunjukkan eval ada di menit berapa?",
+          "gt": [
+            68.0,
+            110.0
+          ],
+          "hit_top1": true,
+          "hit_top3": true,
+          "matched_rank": 1,
+          "best_overlap_sec": 42.0,
+          "best_iou": 0.991
+        },
+        {
+          "id": "q06",
+          "question": "Momen kesalahan fatal README & Docker pelamar magang ada di menit berapa?",
+          "gt": [
+            228.0,
+            272.0
+          ],
+          "hit_top1": false,
+          "hit_top3": true,
+          "matched_rank": 2,
+          "best_overlap_sec": 22.2,
+          "best_iou": 0.502
+        }
+      ]
+    },
+    {
+      "video_id": "v04_umkm_bisnis",
+      "title": "Kisah UMKM Kopi Purwokerto Omzet 100 Juta",
+      "top3_clips": [
+        {
+          "start": 111.8,
+          "end": 152.2,
+          "score": 89,
+          "category": "Surprising"
+        },
+        {
+          "start": 231.8,
+          "end": 272.2,
+          "score": 81,
+          "category": "Advice"
+        },
+        {
+          "start": 179.8,
+          "end": 232.2,
+          "score": 52,
+          "category": "Advice"
+        }
+      ],
+      "queries_hit_top3": 2,
+      "queries_total": 2,
+      "queries": [
+        {
+          "id": "q07",
+          "question": "Momen modal 2 juta tembus omzet 100 juta ada di menit berapa?",
+          "gt": [
+            112.0,
+            152.0
+          ],
+          "hit_top1": true,
+          "hit_top3": true,
+          "matched_rank": 1,
+          "best_overlap_sec": 40.0,
+          "best_iou": 0.99
+        },
+        {
+          "id": "q08",
+          "question": "Momen peringatan jangan sewa ruko mahal dulu ada di menit berapa?",
+          "gt": [
+            232.0,
+            272.0
+          ],
+          "hit_top1": false,
+          "hit_top3": true,
+          "matched_rank": 2,
+          "best_overlap_sec": 40.0,
+          "best_iou": 0.99
+        }
+      ]
+    },
+    {
+      "video_id": "v05_keuangan_gaji",
+      "title": "Cara Atur Gaji Pertama Biar Tidak Habis Tengah Bulan",
+      "top3_clips": [
+        {
+          "start": 243.8,
+          "end": 276.2,
+          "score": 89,
+          "category": "Educational"
+        },
+        {
+          "start": 71.8,
+          "end": 114.2,
+          "score": 85,
+          "category": "Educational"
+        },
+        {
+          "start": 179.8,
+          "end": 234.2,
+          "score": 54,
+          "category": "Educational"
+        }
+      ],
+      "queries_hit_top3": 2,
+      "queries_total": 2,
+      "queries": [
+        {
+          "id": "q09",
+          "question": "Momen penjelasan bocor halus 1 juta per bulan ada di menit berapa?",
+          "gt": [
+            72.0,
+            114.0
+          ],
+          "hit_top1": false,
+          "hit_top3": true,
+          "matched_rank": 2,
+          "best_overlap_sec": 42.0,
+          "best_iou": 0.991
+        },
+        {
+          "id": "q10",
+          "question": "Momen trik aturan 50-30-20 dan pisah rekening ada di menit berapa?",
+          "gt": [
+            234.0,
+            276.0
+          ],
+          "hit_top1": true,
+          "hit_top3": true,
+          "matched_rank": 1,
+          "best_overlap_sec": 32.2,
+          "best_iou": 0.763
+        }
+      ]
+    },
+    {
+      "video_id": "v06_standup_kuliah",
+      "title": "Cerita Lucu Anak Kost Akhir Bulan",
+      "top3_clips": [
+        {
+          "start": 75.8,
+          "end": 116.2,
+          "score": 79,
+          "category": "Funny"
+        },
+        {
+          "start": 207.8,
+          "end": 252.2,
+          "score": 61,
+          "category": "Surprising"
+        },
+        {
+          "start": 251.8,
+          "end": 272.2,
+          "score": 57,
+          "category": "Viral"
+        }
+      ],
+      "queries_hit_top3": 2,
+      "queries_total": 2,
+      "queries": [
+        {
+          "id": "q11",
+          "question": "Momen paling lucu mie instan dibagi 3 kali makan ada di menit berapa?",
+          "gt": [
+            76.0,
+            116.0
+          ],
+          "hit_top1": true,
+          "hit_top3": true,
+          "matched_rank": 1,
+          "best_overlap_sec": 40.0,
+          "best_iou": 0.99
+        },
+        {
+          "id": "q12",
+          "question": "Momen nemu uang 100 ribu di saku jaket lama ada di menit berapa?",
+          "gt": [
+            230.0,
+            272.0
+          ],
+          "hit_top1": false,
+          "hit_top3": true,
+          "matched_rank": 3,
+          "best_overlap_sec": 20.2,
+          "best_iou": 0.479
+        }
+      ]
+    },
+    {
+      "video_id": "v07_gadget_laptop",
+      "title": "Review Jujur Laptop 7 Jutaan untuk Coding & Editing",
+      "top3_clips": [
+        {
+          "start": 111.8,
+          "end": 152.2,
+          "score": 88,
+          "category": "Surprising"
+        },
+        {
+          "start": 231.8,
+          "end": 274.2,
+          "score": 69,
+          "category": "Advice"
+        },
+        {
+          "start": 87.8,
+          "end": 117.1,
+          "score": 60,
+          "category": "Surprising"
+        }
+      ],
+      "queries_hit_top3": 2,
+      "queries_total": 2,
+      "queries": [
+        {
+          "id": "q13",
+          "question": "Momen hasil benchmark laptop 7 jutaan kalahkan laptop 12 juta ada di menit berapa?",
+          "gt": [
+            112.0,
+            152.0
+          ],
+          "hit_top1": true,
+          "hit_top3": true,
+          "matched_rank": 1,
+          "best_overlap_sec": 40.0,
+          "best_iou": 0.99
+        },
+        {
+          "id": "q14",
+          "question": "Momen peringatan kekurangan fatal RAM disolder ada di menit berapa?",
+          "gt": [
+            232.0,
+            274.0
+          ],
+          "hit_top1": false,
+          "hit_top3": true,
+          "matched_rank": 2,
+          "best_overlap_sec": 42.0,
+          "best_iou": 0.991
+        }
+      ]
+    },
+    {
+      "video_id": "v08_productivity",
+      "title": "Cara Belajar Coding 90 Menit Sehari Tanpa Burnout",
+      "top3_clips": [
+        {
+          "start": 83.8,
+          "end": 114.2,
+          "score": 94,
+          "category": "Educational"
+        },
+        {
+          "start": 175.8,
+          "end": 196.2,
+          "score": 57,
+          "category": "Story"
+        },
+        {
+          "start": 23.9,
+          "end": 74.2,
+          "score": 51,
+          "category": "Educational"
+        }
+      ],
+      "queries_hit_top3": 1,
+      "queries_total": 2,
+      "queries": [
+        {
+          "id": "q15",
+          "question": "Momen rahasia fokus 45 menit tanpa HP ada di menit berapa?",
+          "gt": [
+            74.0,
+            114.0
+          ],
+          "hit_top1": true,
+          "hit_top3": true,
+          "matched_rank": 1,
+          "best_overlap_sec": 30.2,
+          "best_iou": 0.751
+        },
+        {
+          "id": "q16",
+          "question": "Momen mitos terbesar tidak perlu hafal semua sintaks ada di menit berapa?",
+          "gt": [
+            232.0,
+            274.0
+          ],
+          "hit_top1": false,
+          "hit_top3": false,
+          "matched_rank": null,
+          "best_overlap_sec": 0.0,
+          "best_iou": 0.0
+        }
+      ]
+    },
+    {
+      "video_id": "v09_english_tech",
+      "title": "Why Local-First AI Tools Are Winning in 2026",
+      "top3_clips": [
+        {
+          "start": 83.8,
+          "end": 114.2,
+          "score": 92,
+          "category": "Story"
+        },
+        {
+          "start": 231.8,
+          "end": 274.2,
+          "score": 77,
+          "category": "Story"
+        },
+        {
+          "start": 35.9,
+          "end": 74.2,
+          "score": 54,
+          "category": "Story"
+        }
+      ],
+      "queries_hit_top3": 2,
+      "queries_total": 2,
+      "queries": [
+        {
+          "id": "q17",
+          "question": "Where does the speaker explain why creators quit $15/mo cloud clippers?",
+          "gt": [
+            74.0,
+            114.0
+          ],
+          "hit_top1": true,
+          "hit_top3": true,
+          "matched_rank": 1,
+          "best_overlap_sec": 30.2,
+          "best_iou": 0.751
+        },
+        {
+          "id": "q18",
+          "question": "Where is the biggest mistake developers make with Docker and benchmarks?",
+          "gt": [
+            232.0,
+            274.0
+          ],
+          "hit_top1": false,
+          "hit_top3": true,
+          "matched_rank": 2,
+          "best_overlap_sec": 42.0,
+          "best_iou": 0.991
+        }
+      ]
+    },
+    {
+      "video_id": "v10_founder_story",
+      "title": "Cerita Gagal 3 Kali Sebelum Produk Pertama Dapat User",
+      "top3_clips": [
+        {
+          "start": 111.8,
+          "end": 152.2,
+          "score": 77,
+          "category": "Emotional"
+        },
+        {
+          "start": 231.8,
+          "end": 274.2,
+          "score": 60,
+          "category": "Advice"
+        },
+        {
+          "start": 175.8,
+          "end": 232.2,
+          "score": 49,
+          "category": "Advice"
+        }
+      ],
+      "queries_hit_top3": 2,
+      "queries_total": 2,
+      "queries": [
+        {
+          "id": "q19",
+          "question": "Momen emosional hampir menyerah lalu dapat pesan pengguna ada di menit berapa?",
+          "gt": [
+            112.0,
+            152.0
+          ],
+          "hit_top1": true,
+          "hit_top3": true,
+          "matched_rank": 1,
+          "best_overlap_sec": 40.0,
+          "best_iou": 0.99
+        },
+        {
+          "id": "q20",
+          "question": "Momen pelajaran terpenting pecahkan 1 masalah nyata ada di menit berapa?",
+          "gt": [
+            232.0,
+            274.0
+          ],
+          "hit_top1": false,
+          "hit_top3": true,
+          "matched_rank": 2,
+          "best_overlap_sec": 42.0,
+          "best_iou": 0.991
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ClipKu AI — AI Shorts Clipper</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="shortcut icon" href="/static/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=4.3">
+</head>
+<body>
+<header class="topbar">
+  <div class="logo" id="nav-home">
+    <svg class="brand-mark" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#2563EB"/>
+      <rect x="1" y="1" width="30" height="30" rx="7" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1"/>
+      <rect x="9" y="5.5" width="14" height="21" rx="3" stroke="#FFFFFF" stroke-width="2"/>
+      <path d="M14 12.2L20 16L14 19.8V12.2Z" fill="#FFFFFF"/>
+      <line x1="6.5" y1="10" x2="10.5" y2="10" stroke="#93C5FD" stroke-width="2" stroke-linecap="round"/>
+      <line x1="21.5" y1="22" x2="25.5" y2="22" stroke="#93C5FD" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <span class="logo-text">ClipKu AI</span>
+    <span class="ver-tag">v3.0</span>
+  </div>
+  <nav>
+    <button class="navbtn" id="nav-dashboard">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      Beranda
+    </button>
+    <button class="navbtn" id="nav-settings">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      Pengaturan
+    </button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============ HOME / DASHBOARD ============ -->
+  <section id="view-home" class="view">
+    <div class="hero">
+      <div class="hero-top-meta">
+        <span class="eyebrow">LOCAL-FIRST MEDIA STUDIO · GEMINI + FFMPEG</span>
+        <span id="eval-pill" class="eval-pill">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          Top-3 Hit 95%
+        </span>
+      </div>
+      <div class="hero-main-row">
+        <div class="hero-copy">
+          <h1>Potong Video Panjang Jadi Klip Vertikal Presisi</h1>
+          <p class="muted">Analisis transkrip, energi audio, dan heatmap penonton secara lokal — lengkap dengan Smart Crop pembicara aktif dan editor timeline presisi.</p>
+        </div>
+        <div class="hero-actions">
+          <button id="btn-demo" class="ghost">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Coba Mode Demo (1-Klik)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card command-card">
+      <div class="command-head">
+        <div class="segmented source-tabs" id="source-tabs">
+          <button data-v="youtube" class="pill selected">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            Link Video (YT / TikTok / IG)
+          </button>
+          <button data-v="upload" class="pill">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Upload MP4 / MOV
+          </button>
+          <button data-v="compilation" class="pill">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+            Kompilasi Short
+          </button>
+          <button data-v="album" class="pill">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            Album / Loop + Musik
+          </button>
+          <button data-v="trending" class="pill">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+            Trending
+          </button>
+        </div>
+        <span id="ai-mode-note" class="mono-meta muted small"></span>
+      </div>
+
+      <div id="panel-youtube">
+        <div class="cmd-input-bar">
+          <span class="cmd-prefix">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </span>
+          <input id="url" type="text" placeholder="Tempel URL YouTube, TikTok, atau Instagram Reels..." autocomplete="off" aria-label="Link Video">
+          <button id="btn-fetch" class="primary">
+            Analisis Video
+          </button>
+        </div>
+        <div id="url-error" class="error hidden"></div>
+        <div id="video-card" class="video-card hidden"></div>
+        <label class="check hidden" id="consent-wrap" style="margin-top:10px">
+          <input type="checkbox" id="consent">
+          <span>Saya pemilik video ini / memiliki izin untuk memprosesnya.</span>
+        </label>
+        <button id="btn-analyze" class="primary big hidden">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          Mulai Analisis
+        </button>
+      </div>
+
+      <div id="panel-upload" class="hidden">
+        <div id="dropzone" class="dropzone">
+          <input id="up-file" type="file" accept="video/mp4,video/quicktime,.mp4,.mov" class="hidden">
+          <div class="dz-icon">
+            <svg class="ico ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          </div>
+          <div id="dz-label" class="dz-label">Tarik &amp; lepas file MP4 / MOV di sini, atau klik untuk memilih</div>
+          <div id="dz-sub" class="muted small">Maksimal 2 GB · Diproses langsung di perangkat lokal via FFmpeg</div>
+        </div>
+        <div class="upload-meta-row">
+          <div class="upload-sub-col">
+            <label for="up-sub" style="margin-top:0">Subtitle Eksternal <span class="muted small">(.srt / .vtt opsional)</span></label>
+            <input id="up-sub" type="file" accept=".srt,.vtt" class="file-compact">
+          </div>
+          <label class="check upload-consent">
+            <input type="checkbox" id="up-consent">
+            <span>Saya pemilik video ini / memiliki izin memprosesnya.</span>
+          </label>
+        </div>
+        <button id="btn-upload" class="primary big">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Upload &amp; Mulai Analisis
+        </button>
+      </div>
+
+      <div id="panel-compilation" class="hidden comp-panel">
+        <div class="comp-section">
+          <div class="cmd-input-bar">
+            <span class="cmd-prefix">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </span>
+            <input id="comp-search-q" type="text" placeholder="Cari Short lucu (mis. short lucu, video kocak, ngakak)" autocomplete="off" aria-label="Cari Short">
+            <button id="btn-comp-search" class="primary">Cari Short</button>
+          </div>
+          <div class="comp-chips">
+            <span class="muted small">Cepat:</span>
+            <button type="button" class="ghost sm comp-chip" data-q="short lucu">short lucu</button>
+            <button type="button" class="ghost sm comp-chip" data-q="video kocak">video kocak</button>
+            <button type="button" class="ghost sm comp-chip" data-q="lucu banget">lucu banget</button>
+            <button type="button" class="ghost sm comp-chip" data-q="ngakak">ngakak</button>
+          </div>
+          <p id="comp-search-status" class="muted small hidden" style="margin-top:8px"></p>
+          <p id="comp-search-error" class="error hidden"></p>
+          <div id="comp-search-results" class="comp-search-grid hidden"></div>
+        </div>
+
+        <div class="comp-section comp-paste-box">
+          <label for="comp-paste-urls" style="margin-top:0">Atau Tempel Link Video Manual <span class="muted small">(1 link per baris · YouTube Shorts, TikTok, atau IG Reels)</span></label>
+          <div class="comp-paste-row">
+            <textarea id="comp-paste-urls" rows="3" placeholder="https://youtube.com/shorts/...&#10;https://www.tiktok.com/@user/video/...&#10;https://www.instagram.com/reel/..."></textarea>
+            <button id="btn-comp-add-links" type="button" class="ghost">+ Tambah Link</button>
+          </div>
+          <p id="comp-paste-status" class="muted small hidden" style="margin-top:6px"></p>
+          <p id="comp-paste-error" class="error hidden"></p>
+        </div>
+
+        <div class="comp-copyright-box" role="note">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>Gabungkan hanya video milikmu sendiri, atau yang kamu punya izin / lisensinya. Menggabung + re-upload Short orang lain apa adanya bisa kena klaim hak cipta / reused content.</span>
+        </div>
+
+        <div class="comp-list-head">
+          <div class="comp-title-wrap">
+            <label for="comp-title" style="margin-top:0">Judul Kompilasi</label>
+            <input id="comp-title" type="text" value="Kompilasi Short Lucu" placeholder="Judul video kompilasi">
+          </div>
+          <div id="comp-counter" class="comp-counter mono">0 klip • total 00:00 (maks 10:00)</div>
+        </div>
+
+        <div id="comp-long-info" class="comp-info-note hidden" role="status">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <span>Lebih dari 3 menit — hasilnya menjadi video vertikal biasa (9:16), bukan Shorts. Render tetap berjalan normal.</span>
+        </div>
+
+        <div id="comp-list" class="comp-list">
+          <p class="muted small comp-empty">Belum ada klip dipilih. Cari Short di atas atau tempel link untuk mulai menyusun kompilasi.</p>
+        </div>
+
+        <button id="btn-comp-merge" type="button" class="primary big">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+          Gabung Jadi 1 Video
+        </button>
+
+        <div id="comp-progress" class="progress-wrap hidden">
+          <div class="prog-meta"><span id="comp-stage" class="stage-badge">queued</span><span id="comp-pct" class="mono muted small">0%</span></div>
+          <div class="progress"><div id="comp-bar" class="bar"></div></div>
+          <p id="comp-msg" class="muted small" style="margin-top:6px"></p>
+        </div>
+        <p id="comp-error" class="error hidden"></p>
+
+        <div id="comp-result" class="comp-result hidden">
+          <div class="comp-result-media">
+            <video id="comp-result-video" controls playsinline></video>
+          </div>
+          <div class="comp-result-info">
+            <div class="comp-result-badge">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              Kompilasi Siap
+            </div>
+            <h3 id="comp-result-title">Kompilasi Short</h3>
+            <p id="comp-result-meta" class="mono muted small"></p>
+            <a id="comp-download" class="primary" href="#" download>
+              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Download MP4
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-album" class="hidden comp-panel">
+        <div class="comp-copyright-box" role="note">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>Pakai hanya musik milikmu sendiri, atau yang kamu punya izin / lisensinya (mis. royalty-free). Upload full album milik orang lain bisa kena klaim hak cipta / strike.</span>
+        </div>
+
+        <div class="comp-paste-box">
+          <div class="alb-block-head">
+            <label style="margin:0">1. Visual Latar (Video Loop / Gambar Cover)</label>
+            <div class="segmented" id="alb-vis-tabs">
+              <button type="button" data-vt="video" class="pill selected">Video Loop</button>
+              <button type="button" data-vt="image" class="pill">Gambar Cover</button>
+              <button type="button" data-vt="youtube" class="pill">Link YouTube</button>
+            </div>
+          </div>
+          <div id="alb-vis-upload-wrap" class="alb-vis-upload">
+            <input id="alb-vis-file" type="file" accept="video/mp4,video/quicktime,.mp4,.mov" class="file-compact">
+            <p id="alb-vis-status" class="muted small" style="margin-top:6px">Pilih video pendek 5–60 detik (MP4/MOV) yang akan di-loop sepanjang album.</p>
+          </div>
+          <div id="alb-vis-yt-wrap" class="hidden" style="margin-top:10px">
+            <input id="alb-vis-url" type="text" placeholder="Tempel link video pendek (YouTube / TikTok / IG, maks 60 detik)" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="comp-paste-box">
+          <div class="alb-block-head">
+            <label style="margin:0">2. Daftar Lagu Album <span class="muted small">(MP3 / WAV / FLAC · maks 10 lagu)</span></label>
+            <div id="alb-counter" class="comp-counter mono">0 lagu • total 00:00</div>
+          </div>
+          <div class="alb-audio-add">
+            <input id="alb-audio-files" type="file" accept=".mp3,.wav,.flac,audio/mpeg,audio/wav,audio/flac" multiple class="hidden">
+            <button id="btn-alb-add-audio" type="button" class="ghost">+ Tambah Lagu (MP3 / WAV / FLAC)</button>
+            <span id="alb-audio-status" class="muted small"></span>
+          </div>
+          <div id="alb-track-list" class="comp-list" style="margin-top:10px">
+            <p class="muted small comp-empty">Belum ada lagu diunggah. Klik tombol di atas untuk menambah lagu (bisa pilih banyak sekaligus).</p>
+          </div>
+        </div>
+
+        <div class="comp-paste-box">
+          <label style="margin-top:0">3. Pengaturan Album</label>
+          <div class="alb-settings-grid">
+            <div>
+              <label for="alb-title" style="margin-top:0">Judul Album</label>
+              <input id="alb-title" type="text" value="Full Album Musik" placeholder="Judul video album">
+            </div>
+            <div>
+              <label style="margin-top:0">Rasio Video</label>
+              <div class="segmented" id="alb-format-pills">
+                <button type="button" data-fmt="16:9" class="pill selected">16:9 (YouTube)</button>
+                <button type="button" data-fmt="9:16" class="pill">9:16 (Vertikal)</button>
+              </div>
+            </div>
+          </div>
+          <div class="alb-toggles">
+            <label class="check" style="margin:0">
+              <input type="checkbox" id="alb-crossfade" checked>
+              <span>Crossfade antar lagu (2 detik)</span>
+            </label>
+            <label class="check" style="margin:0">
+              <input type="checkbox" id="alb-show-titles" checked>
+              <span>Tampilkan judul lagu di video (5 detik awal tiap lagu)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="comp-info-note" role="status">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          <span>Album berdurasi panjang (mis. 30–60 menit) bisa membutuhkan waktu render beberapa menit. Jangan tutup tab selama proses berjalan.</span>
+        </div>
+
+        <button id="btn-alb-render" type="button" class="primary big">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          Buat Video Album
+        </button>
+
+        <div id="alb-progress" class="progress-wrap hidden">
+          <div class="prog-meta"><span id="alb-stage" class="stage-badge">queued</span><span id="alb-pct" class="mono muted small">0%</span></div>
+          <div class="progress"><div id="alb-bar" class="bar"></div></div>
+          <p id="alb-msg" class="muted small" style="margin-top:6px"></p>
+        </div>
+        <p id="alb-error" class="error hidden"></p>
+
+        <div id="alb-result" class="comp-result hidden">
+          <div class="alb-result-media" id="alb-result-media">
+            <video id="alb-result-video" controls playsinline></video>
+          </div>
+          <div class="comp-result-info">
+            <div class="comp-result-badge">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              Video Album Siap
+            </div>
+            <h3 id="alb-result-title">Full Album Musik</h3>
+            <p id="alb-result-meta" class="mono muted small"></p>
+            <div class="alb-dl-actions">
+              <a id="alb-download-mp4" class="primary" href="#" download>
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Download MP4
+              </a>
+              <a id="alb-download-txt" class="ghost" href="#" download>
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                Download Tracklist (.txt)
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-trending" class="hidden comp-panel">
+        <div class="comp-copyright-box" role="note">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>Selalu verifikasi fakta, cantumkan nama media &amp; tanggal sumber berita, dan dilarang mengunggah ulang video/foto/artikel berhak cipta tanpa izin. Fitur ini menghasilkan draf ide konten (bukan auto-post).</span>
+        </div>
+
+        <div class="tr-toolbar">
+          <div class="tr-country-wrap">
+            <label for="tr-country" style="margin:0">Negara</label>
+            <select id="tr-country">
+              <option value="ID" selected>Indonesia (ID)</option>
+              <option value="MY">Malaysia (MY)</option>
+              <option value="SG">Singapura (SG)</option>
+              <option value="US">Amerika Serikat (US)</option>
+              <option value="JP">Jepang (JP)</option>
+            </select>
+          </div>
+          <div class="tr-cats segmented" id="tr-cat-pills">
+            <button type="button" data-cat="all" class="pill selected">Semua</button>
+            <button type="button" data-cat="politics" class="pill">Politik</button>
+            <button type="button" data-cat="finance" class="pill">Keuangan</button>
+            <button type="button" data-cat="national" class="pill">Nasional</button>
+            <button type="button" data-cat="entertainment" class="pill">Hiburan</button>
+            <button type="button" data-cat="sports" class="pill">Olahraga</button>
+            <button type="button" data-cat="technology" class="pill">Teknologi</button>
+          </div>
+          <button id="btn-tr-refresh" type="button" class="ghost sm">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            Refresh
+          </button>
+        </div>
+
+        <div id="tr-sources-bar" class="tr-sources-bar"></div>
+
+        <div class="comp-paste-box">
+          <label for="tr-threads-q" style="margin-top:0">Bahan Referensi Threads <span class="muted small">(pencarian kata kunci topik publik)</span></label>
+          <div class="cmd-input-bar">
+            <input id="tr-threads-q" type="text" placeholder="Cari bahan diskusi Threads berdasarkan kata kunci topik..." autocomplete="off">
+            <button id="btn-tr-threads" type="button" class="ghost">Cari Bahan</button>
+          </div>
+          <div id="tr-threads-res" class="tr-threads-res hidden"></div>
+        </div>
+
+        <p id="tr-status" class="muted small hidden"></p>
+        <p id="tr-error" class="error hidden"></p>
+        <div id="tr-list" class="tr-list">
+          <p class="muted small comp-empty">Memuat topik trending Indonesia...</p>
+        </div>
+
+        <div id="tr-ig-panel" class="tr-ig-panel hidden">
+          <div class="tr-ig-head">
+            <div>
+              <span class="badge ready" id="tr-ig-mode">Lite</span>
+              <h3 id="tr-ig-topic" style="margin:6px 0 0">Ide Konten Instagram</h3>
+            </div>
+            <div class="tr-ig-head-actions">
+              <button id="btn-tr-ig-copy-all" type="button" class="primary sm">Copy Semua</button>
+              <button id="btn-tr-ig-close" type="button" class="ghost sm">Tutup</button>
+            </div>
+          </div>
+          <div id="tr-ig-body" class="tr-ig-body"></div>
+        </div>
+
+        <div id="tr-fact-panel" class="tr-ig-panel hidden">
+          <div class="tr-ig-head">
+            <div>
+              <span class="badge ready">Video Fakta 9:16</span>
+              <h3 id="fv-topic-title" style="margin:6px 0 0">Builder Video Fakta &amp; Headline</h3>
+            </div>
+            <button id="btn-fv-close" type="button" class="ghost sm">Tutup</button>
+          </div>
+
+          <div class="comp-copyright-box" role="note">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>Gunakan HANYA footage berlisensi jelas (Openverse CC / Pexels / Pixabay) dan artikel/screenshot dengan atribusi sumber &amp; tanggal yang valid. Dilarang mengambil footage siaran TV atau mengarang fakta.</span>
+          </div>
+
+          <div class="comp-paste-box">
+            <label for="fv-title" style="margin-top:0">Judul Video Fakta</label>
+            <input id="fv-title" type="text" value="Fakta Terkini" placeholder="Judul video fakta">
+            <div class="fv-extract-row">
+              <button id="btn-fv-extract" type="button" class="ghost sm">Ambil Kartu Headline &amp; Fakta dari Artikel</button>
+              <span id="fv-extract-status" class="muted small"></span>
+            </div>
+          </div>
+
+          <div class="comp-paste-box">
+            <label style="margin-top:0">1. Pilih Footage Latar Bebas Lisensi <span class="muted small">(Openverse CC / Pexels / Pixabay)</span></label>
+            <div class="cmd-input-bar">
+              <input id="fv-bg-q" type="text" placeholder="Kata kunci footage latar (mis. city, finance, technology)" autocomplete="off">
+              <button id="btn-fv-bg-search" type="button" class="ghost">Cari Footage</button>
+            </div>
+            <p id="fv-bg-selected" class="muted small" style="margin-top:6px">Latar default: Kanvas Studio Gelap (atau pilih footage di bawah)</p>
+            <div id="fv-bg-grid" class="fv-bg-grid hidden"></div>
+          </div>
+
+          <div class="comp-paste-box">
+            <div class="alb-block-head">
+              <label style="margin:0">2. Segmen Kartu Headline &amp; Fakta <span class="muted small">(±5 dtk/segmen)</span></label>
+              <button id="btn-fv-add-seg" type="button" class="ghost sm">+ Tambah Segmen Fakta</button>
+            </div>
+            <div id="fv-seg-list" class="comp-list"></div>
+            <div class="fv-scr-box">
+              <span class="muted small">Atau tambah segmen Screenshot Lokal (wajib isi Label Sumber):</span>
+              <div class="fv-scr-row">
+                <input id="fv-scr-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/*" class="file-compact">
+                <input id="fv-scr-label" type="text" placeholder="Label Sumber (mis. Sumber: Kompas, 6 Des 2026)">
+                <button id="btn-fv-add-scr" type="button" class="ghost sm">+ Tambah Screenshot</button>
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-fv-render" type="button" class="primary big">Render Video Fakta</button>
+
+          <div id="fv-progress" class="progress-wrap hidden">
+            <div class="prog-meta"><span id="fv-stage" class="stage-badge">queued</span><span id="fv-pct" class="mono muted small">0%</span></div>
+            <div class="progress"><div id="fv-bar" class="bar"></div></div>
+            <p id="fv-msg" class="muted small" style="margin-top:6px"></p>
+          </div>
+          <p id="fv-error" class="error hidden"></p>
+
+          <div id="fv-result" class="comp-result hidden">
+            <div class="comp-result-media">
+              <video id="fv-result-video" controls playsinline></video>
+            </div>
+            <div class="comp-result-info">
+              <div class="comp-result-badge">Video Fakta Siap</div>
+              <h3 id="fv-result-title">Video Fakta</h3>
+              <p id="fv-result-meta" class="mono muted small"></p>
+              <a id="fv-download-mp4" class="primary" href="#" download>Download MP4</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="analyze-progress" class="progress-wrap hidden">
+        <div class="prog-meta"><span id="analyze-stage" class="stage-badge">queued</span><span id="analyze-pct" class="mono muted small">0%</span></div>
+        <div class="progress"><div id="analyze-bar" class="bar"></div></div>
+        <p id="analyze-msg" class="muted small" style="margin-top:6px"></p>
+      </div>
+      <p id="analyze-error" class="error hidden"></p>
+    </div>
+
+    <div class="how-strip">
+      <div class="how-step"><span class="step-num mono">01</span><div><b>Ingest Sumber</b><p class="muted small">Link YouTube atau file lokal MP4/MOV hingga 2 GB.</p></div></div>
+      <div class="how-step"><span class="step-num mono">02</span><div><b>Ekstraksi Transkrip</b><p class="muted small">Caption otomatis, file .srt/.vtt, atau Whisper lokal.</p></div></div>
+      <div class="how-step"><span class="step-num mono">03</span><div><b>Skor 4 Faktor</b><p class="muted small">40% AI + 25% Heatmap + 20% Audio + 15% Hook.</p></div></div>
+      <div class="how-step"><span class="step-num mono">04</span><div><b>Render Studio 9:16</b><p class="muted small">Smart Crop aktif, karaoke presisi, &amp; Batch Top 3.</p></div></div>
+    </div>
+
+    <div class="section-block">
+      <div class="section-head">
+        <h2>Project Terakhir</h2>
+        <span class="muted small">Klik kartu untuk membuka workspace klip</span>
+      </div>
+      <div id="projects" class="projects-grid"><p class="muted">Memuat...</p></div>
+    </div>
+  </section>
+
+  <!-- ============ PROJECT / ANALYSIS (2-Column Split Workspace) ============ -->
+  <section id="view-project" class="view hidden">
+    <div class="workspace-topbar">
+      <button class="ghost sm" id="back-home-1">
+        <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        Semua Project
+      </button>
+      <div id="project-info" class="project-meta-inline"></div>
+    </div>
+
+    <div class="project-workspace">
+      <!-- Kolom Kiri (52% Sticky): Player 16:9 + Heatmap Trimmer + Klip Manual + Riwayat Render -->
+      <div class="proj-left">
+        <div class="card studio-panel">
+          <!-- Video Player Interaktif -->
+          <div id="preview-wrap" class="preview-wrap hidden" style="margin-top:0">
+            <div class="preview-stage">
+              <video id="preview-video" class="hidden" controls playsinline preload="metadata"></video>
+              <div id="preview-yt-wrap" class="preview-yt-wrap hidden">
+                <div id="preview-yt-host"></div>
+              </div>
+            </div>
+            <div class="preview-toolbar">
+              <button id="btn-prev-play" class="primary sm">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                Preview Klip
+              </button>
+              <button id="btn-prev-loop" class="ghost sm" title="Ulangi otomatis saat mencapai titik Selesai">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                Loop
+              </button>
+              <button id="btn-prev-set-start" class="ghost sm" title="Tetapkan posisi player saat ini sebagai Mulai">
+                Set Mulai
+              </button>
+              <button id="btn-prev-set-end" class="ghost sm" title="Tetapkan posisi player saat ini sebagai Selesai">
+                Set Selesai
+              </button>
+              <button id="btn-trim-zoom" class="ghost sm">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                Zoom
+              </button>
+              <span id="trim-dur-badge" class="chip mono" style="margin-left:auto">40 dtk</span>
+            </div>
+          </div>
+
+          <!-- Interactive Heatmap + Dual-Handle Trimmer -->
+          <div id="heatmap-wrap"></div>
+          <div class="trim-scale mono muted small">
+            <span id="trim-min-lbl">0:00</span>
+            <span id="trim-range-lbl">Geser 2 garis putih untuk memilih durasi klip</span>
+            <span id="trim-max-lbl">0:00</span>
+          </div>
+
+          <div class="manual-trim-box">
+            <div class="manual-box-head">
+              <h3 class="h-ico" style="margin:0">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+                Klip Manual
+              </h3>
+              <span class="muted small">Format <code>MM:SS</code>, <code>HH:MM:SS</code>, atau detik</span>
+            </div>
+            <div class="manual-inline-controls">
+              <div class="man-field">
+                <label for="man-start">Mulai</label>
+                <input id="man-start" class="mono" type="text" placeholder="05:20">
+              </div>
+              <div class="man-field">
+                <label for="man-end">Selesai</label>
+                <input id="man-end" class="mono" type="text" placeholder="06:00">
+              </div>
+              <div class="man-actions">
+                <button id="btn-man-preview" class="ghost sm" title="Lihat kutipan transkrip pada rentang ini">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  Transkrip
+                </button>
+                <button id="btn-man-open" class="primary sm">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+                  Edit &amp; Render Manual
+                </button>
+              </div>
+            </div>
+            <div id="man-preview" class="excerpt hidden" style="margin-top:8px"></div>
+            <div id="man-error" class="error hidden"></div>
+          </div>
+        </div>
+
+        <div class="card studio-panel">
+          <h3 class="h-ico" style="margin-bottom:10px">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+            Riwayat Render Project
+          </h3>
+          <div id="render-history" class="projects"><p class="muted small">Belum ada clip yang dirender untuk project ini.</p></div>
+        </div>
+      </div>
+
+      <!-- Kolom Kanan (48%): Rekomendasi Clip AI + Segmented Filter + Batch Top 3 + Kartu Klip -->
+      <div class="proj-right">
+        <div class="card studio-panel">
+          <div class="card-head-row">
+            <div>
+              <h2 style="margin-bottom:2px">Rekomendasi Clip AI</h2>
+              <p class="muted small" id="clip-count"></p>
+            </div>
+            <button id="btn-render-top3" class="primary sm">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              Render Top 3
+            </button>
+          </div>
+          <div id="top3-panel" class="top3-panel hidden">
+            <div class="prog-meta"><span id="top3-stage" class="stage-badge">queued</span><span id="top3-pct" class="mono muted small">0%</span></div>
+            <div class="progress"><div id="top3-bar" class="bar"></div></div>
+            <p id="top3-msg" class="muted small" style="margin:6px 0 10px"></p>
+            <div id="top3-items" class="top3-items"></div>
+          </div>
+          <p id="top3-error" class="error hidden"></p>
+          <div class="segmented cat-segmented" id="cat-filter"></div>
+          <div id="clips" class="clips"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ CLIP EDITOR (CapCut Web Studio) ============ -->
+  <section id="view-editor" class="view hidden">
+    <!-- Top Studio Header Bar -->
+    <div class="studio-header">
+      <div class="studio-head-left">
+        <button class="ghost sm" id="back-project">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          Kembali
+        </button>
+        <div id="clip-summary" class="clip-summary studio-summary"></div>
+        <span id="ed-dur-badge" class="chip">Durasi: 0 dtk</span>
+      </div>
+      <div class="studio-head-right">
+        <div class="segmented studio-fmt-pills" id="format-pills">
+          <button data-v="9:16" class="pill selected">9:16</button>
+          <button data-v="1:1" class="pill">1:1</button>
+          <button data-v="16:9" class="pill">16:9</button>
+        </div>
+        <button id="btn-ed-safezone" class="ghost sm">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+          Safe Zone TikTok/Reels/Shorts
+        </button>
+      </div>
+    </div>
+
+    <div class="studio-body">
+      <!-- Area Tengah + Bottom Timeline Dock -->
+      <div class="studio-main">
+        <!-- Main Preview Stage -->
+        <div id="ed-preview-wrap" class="studio-stage-wrap hidden">
+          <div class="preview-stage ed-stage studio-stage" id="ed-stage">
+            <video id="ed-preview-video" class="hidden" playsinline preload="metadata"></video>
+            <div id="ed-preview-yt-wrap" class="preview-yt-wrap hidden">
+              <div id="ed-preview-yt-host"></div>
+            </div>
+
+            <!-- Viewfinder Crop Mask + Active Viewport Frame -->
+            <div id="ed-overlay-layer" class="ed-overlay-layer">
+              <div id="ed-viewport-frame" class="ed-viewport-frame ratio-916 pos-center">
+                <div class="ed-vp-tag" id="ed-vp-tag">9:16 · Tengah</div>
+                <div id="ed-split-line" class="ed-split-line hidden"></div>
+
+                <!-- Live Watermark Preview -->
+                <div id="ed-wm-preview" class="ed-wm-preview hidden top-right"></div>
+
+                <!-- Live Subtitle Preview -->
+                <div id="ed-sub-preview" class="ed-sub-preview pos-bottom size-M"></div>
+
+                <!-- Safe Zone Platform Overlay (TikTok / Reels / Shorts) -->
+                <div id="ed-safezone-overlay" class="ed-safezone hidden">
+                  <div class="sz-top">Safe Zone Atas</div>
+                  <div class="sz-actions">
+                    <span class="sz-btn"><svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></span>
+                    <span class="sz-btn"><svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+                    <span class="sz-btn"><svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></span>
+                  </div>
+                  <div class="sz-caption" id="ed-sz-label">TikTok UI Safe Zone</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Timeline Dock + Interactive Blue Playhead -->
+        <div class="timeline-dock">
+          <div class="dock-toolbar">
+            <div class="dock-left">
+              <button id="btn-ed-play" class="primary sm">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <span>Play</span>
+              </button>
+              <span id="ed-time-readout" class="dock-time">0:00 / 0:00</span>
+            </div>
+            <div class="dock-right">
+              <button id="btn-ed-loop" class="ghost sm" title="Ulangi putar area klip">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                Loop
+              </button>
+              <button id="btn-ed-set-start" class="ghost sm" title="Set titik Mulai ke posisi garis biru">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="4" x2="5" y2="20"/><polyline points="19 6 9 12 19 18"/></svg>
+                Set Mulai
+              </button>
+              <button id="btn-ed-set-end" class="ghost sm" title="Set titik Selesai ke posisi garis biru">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="4" x2="19" y2="20"/><polyline points="5 6 15 12 5 18"/></svg>
+                Set Selesai
+              </button>
+              <div class="dock-precision">
+                <input id="in-start" type="number" step="0.5" min="0" title="Mulai (detik)" aria-label="Mulai (detik)">
+                <span class="muted small">-</span>
+                <input id="in-end" type="number" step="0.5" min="1" title="Selesai (detik)" aria-label="Selesai (detik)">
+              </div>
+              <button id="btn-ed-zoom-in" class="ghost sm" title="Zoom In Timeline">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              </button>
+              <button id="btn-ed-zoom-out" class="ghost sm" title="Zoom Out Timeline">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="ed-heatmap-wrap"></div>
+          <div class="trim-scale muted small">
+            <span id="ed-trim-min-lbl">0:00</span>
+            <span id="ed-trim-range-lbl">Geser garis biru untuk preview, atau 2 garis putih untuk potong</span>
+            <span id="ed-trim-max-lbl">0:00</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Panel Kanan: Inspector Sidebar (3 Tab: Subtitle, Framing, Audio & Brand) + Sticky Render Button -->
+      <aside class="studio-inspector">
+        <div class="inspector-tabs" id="inspector-tabs">
+          <button class="itab active" data-tab="sub">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+            Subtitle
+          </button>
+          <button class="itab" data-tab="frame">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+            Framing
+          </button>
+          <button class="itab" data-tab="brand">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            Audio &amp; Brand
+          </button>
+        </div>
+
+        <div class="inspector-scroll">
+          <!-- TAB 1: Subtitle -->
+          <div class="itab-pane" data-pane="sub">
+            <label class="check" style="margin-top:4px"><input type="checkbox" id="sub-enabled" checked><span>Aktifkan subtitle karaoke otomatis</span></label>
+            <div id="sub-opts">
+              <label>Gaya Subtitle <span class="muted small">(pilih kartu preset)</span></label>
+              <div class="style-card-grid" id="style-pills">
+                <button data-v="pill" class="pill style-card">
+                  <span class="style-thumb st-prev-pill"><span>JUGA</span> <span class="st-hl-box">KAN</span></span>
+                  <span class="style-name">Box Kata</span>
+                </button>
+                <button data-v="hormozi" class="pill style-card">
+                  <span class="style-thumb st-prev-hormozi"><span>POP</span> <span class="st-hl-pop">VIRAL</span></span>
+                  <span class="style-name">Pop Viral</span>
+                </button>
+                <button data-v="mega_impact" class="pill style-card">
+                  <span class="style-thumb st-prev-mega st-stacked"><span style="font-size:.66rem">DAN KEINGINAN</span><span style="font-size:1.02rem;line-height:.88">UNTUK</span></span>
+                  <span class="style-name">Mega Impact</span>
+                </button>
+                <button data-v="highlight" class="pill style-card">
+                  <span class="style-thumb st-prev-highlight"><span>TEKS</span> <span class="st-hl-txt">NYALA</span></span>
+                  <span class="style-name">Highlight</span>
+                </button>
+                <button data-v="bold" class="pill style-card selected">
+                  <span class="style-thumb st-prev-bold">BOLD TEBAL</span>
+                  <span class="style-name">Bold</span>
+                </button>
+                <button data-v="clean" class="pill style-card">
+                  <span class="style-thumb st-prev-clean">Clean Rapi</span>
+                  <span class="style-name">Clean</span>
+                </button>
+                <button data-v="minimal" class="pill style-card">
+                  <span class="style-thumb st-prev-minimal">minimal halus</span>
+                  <span class="style-name">Minimal</span>
+                </button>
+              </div>
+
+              <div id="color-wrap">
+                <label>Warna Highlight</label>
+                <div class="swatches" id="color-swatches">
+                  <button data-v="blue" class="sw" style="--c:#0066ff" title="Biru (CapCut)"></button>
+                  <button data-v="yellow" class="sw selected" style="--c:#ffee00" title="Kuning"></button>
+                  <button data-v="green" class="sw" style="--c:#00ee00" title="Hijau"></button>
+                  <button data-v="cyan" class="sw" style="--c:#00eeee" title="Cyan"></button>
+                  <button data-v="pink" class="sw" style="--c:#ff80ff" title="Pink"></button>
+                  <button data-v="orange" class="sw" style="--c:#ff8000" title="Oranye"></button>
+                  <button data-v="red" class="sw" style="--c:#ff2244" title="Merah"></button>
+                  <button data-v="white" class="sw" style="--c:#ffffff" title="Putih"></button>
+                </div>
+              </div>
+
+              <div class="grid2">
+                <div><label>Ukuran</label>
+                  <div class="pills" id="size-pills">
+                    <button data-v="S" class="pill">S</button>
+                    <button data-v="M" class="pill selected">M</button>
+                    <button data-v="L" class="pill">L</button>
+                  </div>
+                </div>
+                <div><label>Posisi</label>
+                  <div class="pills" id="pos-pills">
+                    <button data-v="top" class="pill">Atas</button>
+                    <button data-v="center" class="pill">Tengah</button>
+                    <button data-v="bottom" class="pill selected">Bawah</button>
+                  </div>
+                </div>
+              </div>
+
+              <label>Preset Platform <span class="muted small">(zona aman tombol aplikasi)</span></label>
+              <div class="pills" id="preset-pills">
+                <button data-v="tiktok" class="pill selected">TikTok</button>
+                <button data-v="reels" class="pill">Reels</button>
+                <button data-v="shorts" class="pill">Shorts</button>
+              </div>
+
+              <div style="margin-top:10px">
+                <label for="ed-sub-offset">Kalibrasi Waktu Subtitle <span id="ed-sub-offset-val" class="chip mono">0 ms</span></label>
+                <input id="ed-sub-offset" type="range" min="-500" max="500" step="50" value="0" style="width:100%;accent-color:var(--sky)">
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: Framing -->
+          <div class="itab-pane hidden" data-pane="frame">
+            <label style="margin-top:4px">Mode Framing <span class="muted small">(khusus 9:16)</span></label>
+            <div class="pills" id="layout-pills">
+              <button data-v="" class="pill selected">Auto Speaker Tracking</button>
+              <button data-v="podcast" class="pill">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+                Podcast Dual-Cam Atas-Bawah
+              </button>
+              <button data-v="left" class="pill">Split-Screen Kiri</button>
+              <button data-v="right" class="pill">Split-Screen Kanan</button>
+            </div>
+            <label>Latar <span class="muted small">(khusus 9:16)</span></label>
+            <div class="pills" id="bg-pills">
+              <button data-v="" class="pill selected">Crop Penuh</button>
+              <button data-v="blur" class="pill">Latar Blur</button>
+            </div>
+            <label>Posisi Crop Manual (9:16 / 1:1)</label>
+            <div class="pills" id="crop-pills">
+              <button data-v="left" class="pill">Kiri</button>
+              <button data-v="center" class="pill selected">Tengah</button>
+              <button data-v="right" class="pill">Kanan</button>
+            </div>
+            <label>Kualitas Video</label>
+            <div class="pills" id="quality-pills">
+              <button data-v="1080p" class="pill selected">HD 1080p</button>
+              <button data-v="720p" class="pill">720p Cepat</button>
+            </div>
+            <label class="check" style="margin-top:12px"><input type="checkbox" id="pro-smart">
+              <span class="chk-lbl">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+                Smart Crop — kamera mengikuti pembicara <span class="muted small" id="smart-hint"></span>
+              </span>
+            </label>
+          </div>
+
+          <!-- TAB 3: Audio & Brand (Audio, Watermark, & Konten AI) -->
+          <div class="itab-pane hidden" data-pane="brand">
+            <label class="check" style="margin-top:4px"><input type="checkbox" id="pro-silence">
+              <span class="chk-lbl">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+                Potong jeda hening otomatis (&gt;1,2 dtk)
+              </span>
+            </label>
+            <label class="check"><input type="checkbox" id="pro-music">
+              <span class="chk-lbl">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                Musik latar + auto-ducking
+              </span>
+            </label>
+
+            <div class="inspector-divider"></div>
+            <label style="margin-top:4px">Tulisan Watermark <span class="muted small">(opsional)</span></label>
+            <input id="in-wmtext" type="text" placeholder="mis. @namachannel" maxlength="40">
+            <label>Posisi Watermark</label>
+            <div class="pills" id="wmpos-pills">
+              <button data-v="top-left" class="pill">Kiri atas</button>
+              <button data-v="top-right" class="pill selected">Kanan atas</button>
+              <button data-v="bottom-left" class="pill">Kiri bawah</button>
+              <button data-v="bottom-right" class="pill">Kanan bawah</button>
+            </div>
+            <label>Logo Watermark <span class="muted small">(PNG/JPG)</span></label>
+            <div class="wmrow">
+              <input id="in-wmimg" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="file-compact">
+              <button id="btn-wmclear" class="ghost sm hidden">Hapus</button>
+            </div>
+            <img id="wm-preview" class="wm-preview hidden" alt="watermark">
+
+            <div id="broll-panel" class="broll hidden">
+              <label class="h-ico">
+                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+                Saran B-Roll
+              </label>
+              <div id="broll-list" class="broll-list"></div>
+            </div>
+
+            <div class="studio-ai-box">
+              <div class="card-head-row" style="margin-top:14px">
+                <strong class="small">Metadata &amp; Konten AI</strong>
+                <span id="content-mode" class="chip"></span>
+              </div>
+              <div id="ai-loading" class="muted small">Membuat judul &amp; caption...</div>
+              <div id="ai-content" class="hidden">
+                <label>Judul <span class="muted small">(klik untuk pilih)</span></label>
+                <div id="title-options" class="titles"></div>
+                <input id="in-title" type="text" placeholder="Judul...">
+                <label>Hook</label>
+                <textarea id="in-hook" rows="2"></textarea>
+                <label>Caption</label>
+                <textarea id="in-caption" rows="2"></textarea>
+                <label>Hashtag</label>
+                <input id="in-hashtags" type="text" placeholder="shorts, clips">
+                <button id="btn-regen" class="ghost sm" style="margin-top:10px">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                  Generate Ulang
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="render-bar studio-render-bar">
+          <button id="btn-render" class="primary big">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9l5 3-5 3V9z"/></svg>
+            Render Clip
+          </button>
+          <div id="render-progress" class="progress-wrap hidden">
+            <div class="prog-meta"><span id="render-stage" class="stage-badge">queued</span><span id="render-pct" class="muted small">0%</span></div>
+            <div class="progress"><div id="render-bar" class="bar"></div></div>
+            <p id="render-msg" class="muted"></p>
+          </div>
+          <p id="render-error" class="error hidden"></p>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ RESULT (2-Column Proportional 9:16 Media Card) ============ -->
+  <section id="view-result" class="view hidden">
+    <div class="result-topbar">
+      <h2 class="h-ico" style="margin:0">
+        <svg class="ico" style="color:var(--emerald)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+        Clip kamu siap
+      </h2>
+      <div class="row">
+        <button id="btn-again" class="ghost sm">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Buat Clip Lain
+        </button>
+        <button id="btn-home-2" class="ghost sm">Beranda</button>
+      </div>
+    </div>
+
+    <div class="result-grid">
+      <!-- Kolom Kiri: Player 9:16 Proporsional (tanpa kotak hitam pillarbox lebar) -->
+      <div class="card result-media-col">
+        <div class="result-stage">
+          <div id="result-video-frame" class="result-video-frame ratio-916">
+            <video id="result-video" controls playsinline></video>
+          </div>
+        </div>
+        <div id="pro-badges" class="chips" style="justify-content:center;margin-top:12px"></div>
+        <div class="result-dl-bar">
+          <a id="btn-download" class="primary btn" download>
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Download MP4
+          </a>
+          <a id="btn-srt" class="ghost sm btn hidden" download>
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            .SRT
+          </a>
+          <a id="btn-ass" class="ghost sm btn hidden" download>
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            .ASS
+          </a>
+        </div>
+      </div>
+
+      <!-- Kolom Kanan: Metadata Siap Upload (Skor Viral, 3 Pilihan Judul, Hook, Caption, Hashtag) -->
+      <div class="card result-meta-col">
+        <div id="res-score-box" class="res-score-box hidden"></div>
+
+        <div id="res-titles-wrap" class="hidden">
+          <label style="margin-top:2px">3 Pilihan Judul <span class="muted small">(klik untuk pakai)</span></label>
+          <div id="res-title-options" class="titles"></div>
+        </div>
+
+        <label>Judul Terpilih <button class="mini" data-copy="res-title">Copy</button></label>
+        <input id="res-title" type="text" readonly>
+
+        <label>Hook Pembuka <button class="mini" data-copy="res-hook">Copy</button></label>
+        <textarea id="res-hook" rows="2" readonly></textarea>
+
+        <label>Caption <button class="mini" data-copy="res-caption">Copy</button></label>
+        <textarea id="res-caption" rows="3" readonly></textarea>
+
+        <label>Hashtag <button class="mini" data-copy="res-hashtags">Copy</button></label>
+        <input id="res-hashtags" class="mono" type="text" readonly>
+
+        <label>Deskripsi Lengkap <button class="mini" data-copy="res-desc">Copy</button></label>
+        <textarea id="res-desc" rows="4" readonly></textarea>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SETTINGS ============ -->
+  <section id="view-settings" class="view hidden">
+    <div class="card">
+      <h2>Pengaturan</h2>
+      <details open>
+        <summary>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>
+          Mode AI
+        </summary>
+        <div class="pad">
+          <label class="radio"><input type="radio" name="ai_mode" value="lite"> <b>Lite Mode</b> — cepat, tanpa API key</label>
+          <label class="radio"><input type="radio" name="ai_mode" value="full"> <b>Full AI Mode</b> — butuh API key</label>
+          <p class="muted small" id="api-status"></p>
+        </div>
+      </details>
+      <details>
+        <summary>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Subtitle Default
+        </summary>
+        <div class="pad grid2">
+          <div><label>Gaya</label><select id="set-style">
+            <option value="pill">Box Kata (CapCut)</option>
+            <option value="hormozi">Pop Viral (Hormozi)</option>
+            <option value="mega_impact">Mega Impact (Giant Bold Stack)</option>
+            <option value="highlight">Highlight</option>
+            <option value="bold">Bold</option>
+            <option value="clean">Clean</option>
+            <option value="minimal">Minimal</option>
+          </select></div>
+          <div><label>Ukuran</label><select id="set-size">
+            <option value="S">S</option><option value="M">M</option><option value="L">L</option>
+          </select></div>
+          <div><label>Posisi</label><select id="set-position">
+            <option value="top">Atas</option><option value="center">Tengah</option><option value="bottom">Bawah</option>
+          </select></div>
+          <div><label>Format default</label><select id="set-format">
+            <option value="9:16">9:16</option><option value="1:1">1:1</option><option value="16:9">16:9</option>
+          </select></div>
+          <div><label>Kualitas video default</label><select id="set-quality">
+            <option value="1080p">1080p (Tajam)</option><option value="720p">720p (Lebih cepat)</option>
+          </select></div>
+          <div><label>Kalibrasi subtitle (ms)</label><input id="set-sub-offset" type="number" min="-500" max="500" step="50" value="0"></div>
+        </div>
+      </details>
+      <details>
+        <summary>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+          Transkrip
+        </summary>
+        <div class="pad">
+          <label class="check"><input type="checkbox" id="set-whisper-fb">
+            <span>Gunakan Whisper bila tidak ada caption <span class="muted small">(butuh faster-whisper)</span></span></label>
+          <label class="check"><input type="checkbox" id="set-whisper-karaoke">
+            <span>Subtitle karaoke per-kata <span class="muted small">(butuh faster-whisper)</span></span></label>
+          <p class="muted small" id="whisper-status"></p>
+        </div>
+      </details>
+      <details>
+        <summary>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          Fitur Pro Default
+        </summary>
+        <div class="pad">
+          <label class="check"><input type="checkbox" id="set-smart">
+            <span>Smart Crop pembicara aktif <span class="muted small" id="cv2-status"></span></span></label>
+          <label class="check"><input type="checkbox" id="set-silence">
+            <span>Potong jeda hening otomatis</span></label>
+          <label class="check"><input type="checkbox" id="set-music">
+            <span>Musik latar + auto-ducking</span></label>
+          <div class="grid2">
+            <div><label>Warna highlight</label><select id="set-hcolor">
+              <option value="blue">Biru (CapCut)</option>
+              <option value="yellow">Kuning</option><option value="green">Hijau</option>
+              <option value="cyan">Cyan</option><option value="pink">Pink</option>
+              <option value="orange">Oranye</option><option value="red">Merah</option>
+              <option value="white">Putih</option>
+            </select></div>
+            <div><label>Preset platform</label><select id="set-preset">
+              <option value="tiktok">TikTok</option><option value="reels">Instagram Reels</option>
+              <option value="shorts">YouTube Shorts</option>
+            </select></div>
+          </div>
+          <div><label>Maksimal durasi video</label><select id="set-maxdur">
+            <option value="3600">1 jam (60 menit)</option>
+            <option value="10800">3 jam (180 menit — Podcast)</option>
+            <option value="18000">5 jam (300 menit — Live/VOD)</option>
+            <option value="36000">10 jam (600 menit)</option>
+            <option value="0">Tanpa batas</option>
+          </select></div>
+          <p class="muted small">Smart Crop butuh <code>pip install opencv-python-headless</code> (opsional).</p>
+        </div>
+      </details>
+      <details>
+        <summary>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          Penyimpanan
+        </summary>
+        <div class="pad">
+          <button id="btn-cleanup" class="ghost sm">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            Hapus file sementara
+          </button>
+          <p class="muted small" id="cleanup-msg"></p>
+        </div>
+      </details>
+      <details>
+        <summary>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          Cookies YouTube Manual
+        </summary>
+        <div class="pad">
+          <p class="muted small">Kalau YouTube memblokir koneksimu, tempel isi
+          <b>cookies.txt</b> (dari ekstensi "Get cookies.txt LOCALLY") di bawah,
+          lalu Simpan. <span id="cookies-status"></span></p>
+          <textarea id="in-cookies" rows="4" placeholder="Tempel isi cookies.txt di sini..." style="width:100%"></textarea>
+          <div class="wmrow" style="margin-top:8px">
+            <button id="btn-cookies-save" class="primary sm">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              Simpan Cookies
+            </button>
+            <button id="btn-cookies-del" class="ghost sm">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              Hapus
+            </button>
+          </div>
+          <p id="cookies-msg" class="muted small"></p>
+        </div>
+      </details>
+      <details>
+        <summary>
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+          Tentang
+        </summary>
+        <div class="pad">
+          <p class="muted small">ClipKu AI — Local-First AI Shorts Clipper.<br>
+          Backend: FastAPI + FFmpeg + yt-dlp + Gemini 4 Hydrogen.<br>
+          <span id="about-ver"></span></p>
+        </div>
+      </details>
+      <button id="btn-save-settings" class="primary big">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        Simpan Pengaturan
+      </button>
+      <p id="settings-msg" class="muted"></p>
+    </div>
+  </section>
+</main>
+
+<!-- modal pratinjau transkrip -->
+<div id="modal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="modal-title">Pratinjau</h3>
+    <div id="modal-body" class="modal-body"></div>
+    <button id="modal-close" class="primary">Tutup</button>
+  </div>
+</div>
+
+<footer><p class="muted small">ClipKu berjalan lokal di komputermu · <span id="app-ver">v3.0.0 Portfolio</span></p></footer>
+<script src="app.js?v=4.4"></script>
+</body>
+</html>

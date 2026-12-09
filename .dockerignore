@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.git/
+data/*.mp4
+data/*.mov
+data/*.wav
+data/*.webm
+data/*.vtt
+data/*.srt
+data/*.ass
+data/*.jpg
+data/cookies.txt
+data/clipku.db
+data/watermarks/
+tests/

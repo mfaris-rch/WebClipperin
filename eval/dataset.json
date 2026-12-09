@@ -1,0 +1,237 @@
+{
+  "version": "1.1",
+  "description": "Benchmark 10 video berdurasi 5-6 menit (300-360 detik) dengan 20 pertanyaan momen target (termasuk 4 momen halus tanpa lonjakan heatmap dan beberapa segmen pengecoh) untuk mengukur akurasi nyata Top-3 ClipKu AI.",
+  "videos": [
+    {
+      "id": "v01_podcast_burnout",
+      "title": "Podcast Psikologi: Kenapa Pekerja Muda Mudah Burnout",
+      "duration": 330.0,
+      "segments": [
+        [0.0, 28.0, "Halo teman-teman selamat datang di episode terbaru podcast malam ini bersama kita semua."],
+        [28.0, 56.0, "Sebelum masuk materi utama kita cek dulu suara mic kiri dan kanan sudah aman."],
+        [56.0, 88.0, "Minggu lalu kami juga sempat mampir ke acara komunitas di pusat kota dan ngobrol santai."],
+        [88.0, 108.0, "Rahasia kenapa 80 persen anak muda burnout ternyata bukan cuma soal lembur di kantor?"],
+        [108.0, 126.0, "Fakta mengejutkan ini terbukti dari riset: ekspektasi keluarga jauh lebih melelahkan dari deadline!"],
+        [126.0, 160.0, "Nah setelah minum kopi sebentar mari kita bahas jadwal kegiatan bulan depan yang biasa saja."],
+        [160.0, 196.0, "Banyak orang berangkat kerja pagi naik kereta lalu pulang sore melewati jalan yang macet."],
+        [196.0, 226.0, "Oke di sesi tanya jawab ini ada beberapa komentar ringan dari pendengar di kolom chat."],
+        [226.0, 246.0, "Jangan pernah abaikan 3 tanda bahaya ini kalau kamu mulai kehilangan jati diri saat kerja!"],
+        [246.0, 266.0, "Pertama kamu selalu cemas hari Minggu malam, kedua tidur tidak nyenyak, ketiga mati rasa."],
+        [266.0, 300.0, "Selain itu istirahat cukup dan olahraga ringan tetap disarankan setiap akhir pekan."],
+        [300.0, 330.0, "Terima kasih sudah mendengarkan episode hari ini sampai jumpa minggu depan."]
+      ],
+      "hot_windows": [[88.0, 126.0, 0.90, 930.0], [226.0, 266.0, 0.82, 860.0], [196.0, 224.0, 0.52, 680.0]],
+      "queries": [
+        {"id": "q01", "question": "Momen fakta mengejutkan penyebab utama burnout bukan lembur ada di menit berapa?", "gt_start": 88.0, "gt_end": 126.0},
+        {"id": "q02", "question": "Momen peringatan 3 tanda bahaya hilang jati diri ada di menit berapa?", "gt_start": 226.0, "gt_end": 266.0}
+      ]
+    },
+    {
+      "id": "v02_gaming_boss",
+      "title": "Live Gaming: Lawan Boss Terakhir Tanpa Upgrade Senjata",
+      "duration": 330.0,
+      "segments": [
+        [0.0, 35.0, "Oke guys kita baru jalan menuju gerbang kota sambil cek inventory barang seperti biasa."],
+        [35.0, 72.0, "Kita beli potion standar dulu di toko sebelah kanan lalu simpan sisanya di tas."],
+        [72.0, 92.0, "Gila banget! Tiba-tiba boss rahasia muncul dengan darah 100 ribu dan sekali pukul hampir mati!"],
+        [92.0, 110.0, "Ngakak parah lihat karakterku terpental sampai keluar peta, sumpah kocak banget!"],
+        [110.0, 150.0, "Oke kita jalan lagi pelan-pelan menyusuri lorong batu yang panjang dan sepi ini."],
+        [150.0, 190.0, "Di ruangan ini cuma ada peti kayu kosong dan beberapa item crafting level rendah."],
+        [190.0, 225.0, "Sebentar aku baca chat dulu, halo semuanya yang baru gabung dari mana aja nih."],
+        [225.0, 248.0, "Ternyata ada trik rahasia menang cepat: cukup lompat 2 kali ke pilar belakang lalu serang!"],
+        [248.0, 268.0, "Akhirnya berhasil menang tanpa kena damage sama sekali, luar biasa keren!"],
+        [268.0, 302.0, "Sekarang kita lanjut melihat cutscene penutup dan daftar kredit game."],
+        [302.0, 330.0, "Oke segitu dulu stream malam ini jangan lupa makan malam ya."]
+      ],
+      "hot_windows": [[72.0, 110.0, 0.95, 1080.0], [225.0, 268.0, 0.86, 910.0], [190.0, 222.0, 0.55, 740.0]],
+      "queries": [
+        {"id": "q03", "question": "Momen paling lucu saat karakter terpental lawan boss ada di menit berapa?", "gt_start": 72.0, "gt_end": 110.0},
+        {"id": "q04", "question": "Momen trik rahasia mengalahkan boss tanpa damage ada di menit berapa?", "gt_start": 225.0, "gt_end": 268.0}
+      ]
+    },
+    {
+      "id": "v03_ai_interview",
+      "title": "Tips Lolos Interview AI Engineer 2026",
+      "duration": 330.0,
+      "segments": [
+        [0.0, 34.0, "Selamat sore semuanya, pada sesi ini kita akan membahas topik umum tentang karier software."],
+        [34.0, 68.0, "Sebelum mulai silakan siapkan catatan karena bahasan kita cukup panjang sore ini."],
+        [68.0, 90.0, "Stop bikin proyek chat dengan PDF biasa kalau kamu mau lolos interview AI Engineer 2026!"],
+        [90.0, 110.0, "Kenapa? Recruiter sekarang wajib melihat angka eval terukur, misalnya akurasi naik 61% ke 85%!"],
+        [110.0, 150.0, "Selain itu kita juga perlu merapikan folder dokumen dan struktur file di komputer secara rutin."],
+        [150.0, 190.0, "Kadang pelamar juga perlu mengecek koneksi internet sebelum panggilan video dimulai."],
+        [190.0, 228.0, "Di perusahaan besar proses seleksi biasanya terdiri dari beberapa tahap administrasi."],
+        [228.0, 250.0, "Kesalahan fatal pelamar magang adalah tidak menulis README arsitektur dan Docker compose."],
+        [250.0, 272.0, "Cara mudah bikin recruiter langsung percaya: tampilkan demo 30 detik plus evaluasi jujur!"],
+        [272.0, 304.0, "Untuk jadwal pendaftaran gelombang berikutnya biasanya diumumkan lewat situs resmi."],
+        [304.0, 330.0, "Baik demikian pengantar singkat kita semoga hari kalian menyenangkan."]
+      ],
+      "hot_windows": [[68.0, 110.0, 0.91, 900.0], [228.0, 272.0, 0.25, 420.0], [190.0, 224.0, 0.50, 690.0]],
+      "queries": [
+        {"id": "q05", "question": "Momen saran berhenti buat chat-with-PDF dan tunjukkan eval ada di menit berapa?", "gt_start": 68.0, "gt_end": 110.0},
+        {"id": "q06", "question": "Momen kesalahan fatal README & Docker pelamar magang ada di menit berapa?", "gt_start": 228.0, "gt_end": 272.0}
+      ]
+    },
+    {
+      "id": "v04_umkm_bisnis",
+      "title": "Kisah UMKM Kopi Purwokerto Omzet 100 Juta",
+      "duration": 330.0,
+      "segments": [
+        [0.0, 36.0, "Pagi ini kami berkunjung ke kedai kopi kecil di pinggir jalan utama kota Purwokerto."],
+        [36.0, 74.0, "Menu yang dijual ada es kopi susu, teh tarik, dan beberapa roti bakar standar."],
+        [74.0, 112.0, "Suasana di dalam kedai cukup tenang karena jam buka baru dimulai pukul sembilan pagi."],
+        [112.0, 134.0, "Siapa sangka modal awal cuma 2 juta rupiah ternyata bisa tembus omzet 100 juta sebulan?"],
+        [134.0, 152.0, "Rahasia utamanya bukan di resep mahal, tapi strategi konten video pendek tiap pagi!"],
+        [152.0, 192.0, "Setelah itu karyawan biasanya membersihkan meja dan merapikan gelas di rak belakang."],
+        [192.0, 232.0, "Bahan baku biji kopi dikirim rutin setiap dua minggu dari petani lokal sekitar."],
+        [232.0, 254.0, "Waspada kesalahan pemula bisnis kuliner: jangan langsung sewa ruko mahal sebelum validasi pasar!"],
+        [254.0, 272.0, "Banyak yang gagal di bulan ketiga karena biaya sewa habis duluan sebelum punya pelanggan tetap."],
+        [272.0, 304.0, "Kalau akhir pekan pengunjung yang datang biasanya lebih ramai dari hari kerja."],
+        [304.0, 330.0, "Terima kasih sudah menonton liputan UMKM hari ini."]
+      ],
+      "hot_windows": [[112.0, 152.0, 0.90, 910.0], [232.0, 272.0, 0.78, 820.0], [36.0, 72.0, 0.48, 660.0]],
+      "queries": [
+        {"id": "q07", "question": "Momen modal 2 juta tembus omzet 100 juta ada di menit berapa?", "gt_start": 112.0, "gt_end": 152.0},
+        {"id": "q08", "question": "Momen peringatan jangan sewa ruko mahal dulu ada di menit berapa?", "gt_start": 232.0, "gt_end": 272.0}
+      ]
+    },
+    {
+      "id": "v05_keuangan_gaji",
+      "title": "Cara Atur Gaji Pertama Biar Tidak Habis Tengah Bulan",
+      "duration": 330.0,
+      "segments": [
+        [0.0, 36.0, "Banyak orang menerima gaji bulanan di akhir bulan lalu membelanjakannya untuk kebutuhan harian."],
+        [36.0, 72.0, "Di papan tulis ini kita sudah siapkan contoh tabel pengeluaran rumah tangga sederhana."],
+        [72.0, 94.0, "Kenapa gaji selalu habis di tanggal 15 padahal merasa jarang belanja barang mewah?"],
+        [94.0, 114.0, "Ternyata bocor halus 35 ribu kopi dan ongkir tiap hari bikin 1 juta hilang tiap bulan!"],
+        [114.0, 154.0, "Sekarang kita lanjut mencatat pengeluaran rutin seperti listrik, air, dan kuota internet."],
+        [154.0, 196.0, "Biaya transportasi bulanan tiap kota tentu berbeda tergantung jarak tempat tinggal ke kantor."],
+        [196.0, 234.0, "Beberapa orang lebih suka mencatat pakai buku tulis sementara lainnya pakai aplikasi spreadsheet."],
+        [234.0, 256.0, "Trik terbukti paling gampang: pakai aturan 50-30-20 dan pisahkan rekening tabungan otomatis!"],
+        [256.0, 276.0, "Hasilnya dalam 6 bulan dana darurat langsung terkumpul tanpa terasa menyiksa."],
+        [276.0, 306.0, "Jangan lupa tinjau ulang catatan pengeluaranmu setiap awal bulan."],
+        [306.0, 330.0, "Sampai jumpa di video edukasi keuangan berikutnya."]
+      ],
+      "hot_windows": [[72.0, 114.0, 0.89, 890.0], [234.0, 276.0, 0.84, 860.0], [154.0, 190.0, 0.56, 710.0]],
+      "queries": [
+        {"id": "q09", "question": "Momen penjelasan bocor halus 1 juta per bulan ada di menit berapa?", "gt_start": 72.0, "gt_end": 114.0},
+        {"id": "q10", "question": "Momen trik aturan 50-30-20 dan pisah rekening ada di menit berapa?", "gt_start": 234.0, "gt_end": 276.0}
+      ]
+    },
+    {
+      "id": "v06_standup_kuliah",
+      "title": "Cerita Lucu Anak Kost Akhir Bulan",
+      "duration": 330.0,
+      "segments": [
+        [0.0, 38.0, "Halo penonton semua apa kabar hari ini senang bisa ketemu lagi di panggung ini."],
+        [38.0, 76.0, "Tadi pas datang ke gedung ini jalanannya lumayan padat tapi untung tidak hujan."],
+        [76.0, 98.0, "Ngakak banget waktu akhir bulan cuma punya 5 ribu, mie instan dibagi jadi 3 kali makan!"],
+        [98.0, 116.0, "Lebih kocak lagi teman sebelah ikut numpang bau kuahnya sambil bawa nasi putih doang!"],
+        [116.0, 156.0, "Setelah kuliah biasanya sore hari jalan kaki pulang melewati gerbang kampus yang ramai."],
+        [156.0, 196.0, "Di dekat kostan ada warung kelontong yang buka dari pagi sampai jam sepuluh malam."],
+        [196.0, 230.0, "Oke selanjutnya aku mau cerita sedikit tentang tugas kelompok mata kuliah kemarin."],
+        [230.0, 252.0, "Kejutan paling aneh: pas beres-beres jaket lama ternyata nemu uang 100 ribu yang lupa dicuci!"],
+        [252.0, 272.0, "Rasanya bahagia luar biasa kayak baru menang undian padahal itu uang sendiri!"],
+        [272.0, 304.0, "Jadi pesan moralnya rajin-rajinlah mengecek saku pakaian sebelum masuk mesin cuci."],
+        [304.0, 330.0, "Oke makasih teman-teman tepuk tangan buat kalian semua."]
+      ],
+      "hot_windows": [[76.0, 116.0, 0.94, 1050.0], [230.0, 272.0, 0.22, 410.0], [196.0, 228.0, 0.62, 780.0]],
+      "queries": [
+        {"id": "q11", "question": "Momen paling lucu mie instan dibagi 3 kali makan ada di menit berapa?", "gt_start": 76.0, "gt_end": 116.0},
+        {"id": "q12", "question": "Momen nemu uang 100 ribu di saku jaket lama ada di menit berapa?", "gt_start": 230.0, "gt_end": 272.0}
+      ]
+    },
+    {
+      "id": "v07_gadget_laptop",
+      "title": "Review Jujur Laptop 7 Jutaan untuk Coding & Editing",
+      "duration": 330.0,
+      "segments": [
+        [0.0, 36.0, "Di kotak penjualan kita mendapatkan unit laptop, charger standar, dan buku panduan."],
+        [36.0, 74.0, "Bobotnya sekitar satu koma empat kilogram dengan warna abu-abu matte standar."],
+        [74.0, 112.0, "Untuk port di sisi kiri ada USB biasa, HDMI ukuran penuh, dan colokan audio."],
+        [112.0, 134.0, "Mengejutkan banget! Laptop 7 jutaan ini ternyata kuat render video 1080p cuma 40 detik!"],
+        [134.0, 152.0, "Faktanya skor benchmark CPU-nya mengalahkan laptop 12 juta keluaran 2 tahun lalu!"],
+        [152.0, 192.0, "Layar IPS-nya cukup standar untuk penggunaan dalam ruangan dengan kecerahan menengah."],
+        [192.0, 232.0, "Daya tahan baterainya berkisar tujuh jam untuk mengetik dokumen dan browsing ringan."],
+        [232.0, 254.0, "Tapi hati-hati satu kekurangan fatal: RAM-nya disolder permanen tidak bisa di-upgrade!"],
+        [254.0, 274.0, "Kalau kamu sering buka banyak tab dan Docker, wajib ambil varian 16 GB dari awal."],
+        [274.0, 304.0, "Keyboard-nya cukup nyaman dipakai mengetik lama meski tidak terlalu dalam."],
+        [304.0, 330.0, "Kesimpulannya sesuaikan saja dengan kebutuhan harian masing-masing."]
+      ],
+      "hot_windows": [[112.0, 152.0, 0.91, 930.0], [232.0, 274.0, 0.85, 860.0], [36.0, 72.0, 0.45, 640.0]],
+      "queries": [
+        {"id": "q13", "question": "Momen hasil benchmark laptop 7 jutaan kalahkan laptop 12 juta ada di menit berapa?", "gt_start": 112.0, "gt_end": 152.0},
+        {"id": "q14", "question": "Momen peringatan kekurangan fatal RAM disolder ada di menit berapa?", "gt_start": 232.0, "gt_end": 274.0}
+      ]
+    },
+    {
+      "id": "v08_productivity",
+      "title": "Cara Belajar Coding 90 Menit Sehari Tanpa Burnout",
+      "duration": 330.0,
+      "segments": [
+        [0.0, 36.0, "Banyak mahasiswa bingung mengatur jadwal kuliah dan latihan coding mandiri di rumah."],
+        [36.0, 74.0, "Biasanya sebelum mulai belajar siapkan air minum dan rapikan meja kerja dulu."],
+        [74.0, 96.0, "Rahasia belajar cepat bukan begadang 6 jam, tapi fokus 45 menit tanpa pegang HP!"],
+        [96.0, 114.0, "Terbukti 3 minggu konsisten sudah bisa ship 1 proyek portfolio lengkap ke GitHub!"],
+        [114.0, 156.0, "Setelah selesai satu sesi istirahatlah sepuluh menit sambil meregangkan bahu."],
+        [156.0, 196.0, "Kita juga bisa mencatat daftar tugas harian di kertas catatan kecil di samping monitor."],
+        [196.0, 232.0, "Banyak tutorial gratis di internet yang membahas dasar pemrograman dari awal."],
+        [232.0, 254.0, "Mitos terbesar pemula: kamu tidak perlu hafal semua sintaks sebelum mulai bikin proyek nyata!"],
+        [254.0, 274.0, "Cukup pilih 1 masalah kecil, bangun versi sederhana, lalu perbaiki satu bug per giliran."],
+        [274.0, 306.0, "Kalau menemui error biasakan baca pesan log pelan-pelan sebelum panik."],
+        [306.0, 330.0, "Sekian tips belajar hari ini semangat terus ya."]
+      ],
+      "hot_windows": [[74.0, 114.0, 0.88, 900.0], [232.0, 274.0, 0.20, 390.0], [156.0, 192.0, 0.58, 760.0]],
+      "queries": [
+        {"id": "q15", "question": "Momen rahasia fokus 45 menit tanpa HP ada di menit berapa?", "gt_start": 74.0, "gt_end": 114.0},
+        {"id": "q16", "question": "Momen mitos terbesar tidak perlu hafal semua sintaks ada di menit berapa?", "gt_start": 232.0, "gt_end": 274.0}
+      ]
+    },
+    {
+      "id": "v09_english_tech",
+      "title": "Why Local-First AI Tools Are Winning in 2026",
+      "duration": 330.0,
+      "segments": [
+        [0.0, 36.0, "Welcome back everyone to our weekly software engineering discussion channel."],
+        [36.0, 74.0, "Today we are reviewing standard directory layouts and local configuration files."],
+        [74.0, 96.0, "Here is the shocking secret: creators are tired of paying 15 dollars every month for basic video clipping!"],
+        [96.0, 114.0, "Local-first tools with FFmpeg and Whisper give you zero watermark and full privacy for free!"],
+        [114.0, 156.0, "Next we will briefly review standard environment variables and package installation steps."],
+        [156.0, 196.0, "Most laptops today already have enough CPU power to handle short video encoding."],
+        [196.0, 232.0, "Documentation formatting also matters when sharing open source repositories online."],
+        [232.0, 254.0, "What is the biggest mistake developers make when shipping open source AI apps?"],
+        [254.0, 274.0, "They skip Docker and evaluation benchmarks, so nobody trusts the real accuracy!"],
+        [274.0, 304.0, "Adding a simple compose file makes onboarding much easier for contributors."],
+        [304.0, 330.0, "Thanks for watching and see you in the next episode."]
+      ],
+      "hot_windows": [[74.0, 114.0, 0.92, 940.0], [232.0, 274.0, 0.85, 880.0], [156.0, 192.0, 0.49, 670.0]],
+      "queries": [
+        {"id": "q17", "question": "Where does the speaker explain why creators quit $15/mo cloud clippers?", "gt_start": 74.0, "gt_end": 114.0},
+        {"id": "q18", "question": "Where is the biggest mistake developers make with Docker and benchmarks?", "gt_start": 232.0, "gt_end": 274.0}
+      ]
+    },
+    {
+      "id": "v10_founder_story",
+      "title": "Cerita Gagal 3 Kali Sebelum Produk Pertama Dapat User",
+      "duration": 330.0,
+      "segments": [
+        [0.0, 36.0, "Dulu waktu baru lulus kuliah saya mencoba membuat beberapa aplikasi catatan sederhana."],
+        [36.0, 74.0, "Aplikasi pertama dan kedua dibuat berbulan-bulan tapi hampir tidak ada yang pakai."],
+        [74.0, 112.0, "Waktu itu saya terlalu fokus memikirkan logo dan warna tombol dibanding pengguna."],
+        [112.0, 134.0, "Momen paling menyedihkan: tabungan habis dan hampir menyerah berhenti ngoding selamanya!"],
+        [134.0, 152.0, "Tapi suatu malam satu pengguna mengirim pesan haru bilang tool ini menyelamatkan skripsinya."],
+        [152.0, 192.0, "Dari situ saya mulai memperbaiki bug kecil setiap hari satu per satu dengan sabar."],
+        [192.0, 232.0, "Setiap minggu saya mencatat masukan pengguna di dokumen teks sederhana."],
+        [232.0, 254.0, "Pelajaran terpenting buat kamu: jangan buat fitur 100 macam, pecahkan 1 masalah nyata sampai tuntas!"],
+        [254.0, 274.0, "Satu fitur yang benar-benar dipakai orang jauh lebih bernilai daripada seratus ide mentah."],
+        [274.0, 304.0, "Sekarang saya tetap menjaga kode tetap sederhana dan mudah dirawat."],
+        [304.0, 330.0, "Terima kasih sudah menyimak cerita singkat ini."]
+      ],
+      "hot_windows": [[112.0, 152.0, 0.93, 960.0], [232.0, 274.0, 0.21, 400.0], [152.0, 188.0, 0.60, 770.0]],
+      "queries": [
+        {"id": "q19", "question": "Momen emosional hampir menyerah lalu dapat pesan pengguna ada di menit berapa?", "gt_start": 112.0, "gt_end": 152.0},
+        {"id": "q20", "question": "Momen pelajaran terpenting pecahkan 1 masalah nyata ada di menit berapa?", "gt_start": 232.0, "gt_end": 274.0}
+      ]
+    }
+  ]
+}
