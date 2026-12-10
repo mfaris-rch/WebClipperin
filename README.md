@@ -107,9 +107,11 @@ Lalu buka **http://localhost:8000**. File hasil render dan database tersimpan di
 
 ---
 
-## 7. Evaluasi (Benchmark 10 Video / 20 Pertanyaan Momen)
+## 7. Evaluasi (Benchmark 10 Video Sintetis / 20 Pertanyaan Momen)
 
-Evaluasi dijalankan menggunakan harness reproduktif di [`eval/run_eval.py`](eval/run_eval.py) terhadap 10 video berdurasi 5,5 menit dengan 20 pertanyaan momen ground-truth (termasuk 4 momen halus tanpa lonjakan heatmap dan segmen pengecoh). Kriteria hit: overlap `>= 10,0 detik` atau `IoU >= 0,30` terhadap Top-3 clip.
+> **Catatan Transparansi Dataset:** Pengujian `eval/dataset.json` menggunakan **fixture sintetis** (transkrip dan sinyal audio/heatmap buatan untuk *regression test* logika `find_clips`), **bukan** video YouTube nyata.
+
+Evaluasi dijalankan menggunakan harness reproduktif di [`eval/run_eval.py`](eval/run_eval.py) terhadap 10 fixture video sintetis berdurasi 5,5 menit dengan 20 pertanyaan momen ground-truth (termasuk 4 momen halus tanpa lonjakan heatmap dan segmen pengecoh). Kriteria hit: overlap `>= 10,0 detik` atau `IoU >= 0,30` terhadap Top-3 clip.
 
 | Mode Eval | Video / Query | Top-1 Hit Rate | Top-3 Hit Rate | Mean Best IoU | Mean Overlap |
 |---|---|---|---|---|---|

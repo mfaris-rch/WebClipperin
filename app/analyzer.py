@@ -163,23 +163,29 @@ def _reasons(feats):
     return reasons or ["Alur pembicaraan padat"]
 
 
-def _viral_reason_lite(feats):
-    """Alasan 1 kalimat berbahasa Indonesia untuk mode Lite (tanpa LLM)."""
+def _fmt_mmss(sec):
+    sec = max(0, int(round(float(sec or 0))))
+    return f"{sec // 60:02d}:{sec % 60:02d}"
+
+
+def _viral_reason_lite(feats, s=None, e=None):
+    """Alasan 1 kalimat berbahasa Indonesia yang unik untuk mode Lite (tanpa LLM)."""
     parts = []
     if feats.get("heat", 0) >= 0.6:
-        parts.append("bagian ini paling sering diputar ulang penonton")
+        parts.append(f"paling sering diputar ulang ({int(round(feats['heat'] * 100))}% heatmap)")
     elif feats.get("heat", 0) >= 0.35:
-        parts.append("engagement penonton tinggi di momen ini")
+        parts.append(f"engagement penonton tinggi ({int(round(feats['heat'] * 100))}% heatmap)")
     if feats.get("hook", 0) >= 2 or feats.get("q", 0):
         parts.append("kalimat pembukanya langsung memancing rasa ingin tahu")
     elif feats.get("excl", 0) or feats.get("nums", 0):
         parts.append("mengandung fakta angka atau penekanan yang kuat")
     if feats.get("ez", 0) > 0.6:
         parts.append("energi vokal terdengar antusias")
+    ts_tag = f" pada {_fmt_mmss(s)}–{_fmt_mmss(e)}" if (s is not None and e is not None) else ""
     if not parts:
-        return "Alur pembicaraan padat dengan kalimat pembuka yang cukup jelas sebagai hook."
+        return f"Alur pembicaraan padat dengan hook pembuka yang jelas{ts_tag}."
     joined = " dan ".join(parts[:2])
-    return joined[0].upper() + joined[1:] + "."
+    return joined[0].upper() + joined[1:] + f"{ts_tag}."
 
 
 def hook_first_sentence_score(text):
@@ -427,17 +433,27 @@ def find_clips(segments, energy, duration, max_clips=6, target=40.0, step=6.0,
                 hook_sent = first_sent or (
                     clean_sentence(ranked[0], 120) if ranked else clean_sentence(text[:120], 120)
                 )
-                viral_reason = _viral_reason_lite(feats)
+                viral_reason = _viral_reason_lite(feats, s=s, e=e)
                 reasons = _reasons(feats)
             else:
-                hook_sent = (
-                    "Momen puncak paling sering diputar ulang"
-                    if heat >= 0.45 else "Momen reaksi / energi suara tinggi"
-                )
-                viral_reason = (
-                    "Dipilih dari lonjakan heatmap penonton dan energi audio (tanpa transkrip)."
-                    if heat > 0 else "Dipilih dari lonjakan energi suara/reaksi di video (tanpa transkrip)."
-                )
+                mm_s, mm_e = _fmt_mmss(s), _fmt_mmss(e)
+                pos_lbl = "awal video" if s < 0.2 * duration else ("klimaks akhir" if e > 0.8 * duration else "bagian tengah")
+                if heat >= 0.45:
+                    hook_sent = f"Puncak replay penonton di {mm_s}–{mm_e} ({pos_lbl})"
+                elif ez >= 0.65:
+                    hook_sent = f"Lonjakan energi vokal pada {mm_s}–{mm_e} ({pos_lbl})"
+                else:
+                    hook_sent = f"Sorotan audio dinamis di {pos_lbl} ({mm_s}–{mm_e})"
+                if heat > 0:
+                    viral_reason = (
+                        f"Lonjakan heatmap {int(round(heat * 100))}% dan energi audio "
+                        f"{int(round(energy_pts))}/100 pada {mm_s}–{mm_e}."
+                    )
+                else:
+                    viral_reason = (
+                        f"Puncak energi audio {int(round(energy_pts))}/100 di {pos_lbl} "
+                        f"({mm_s}–{mm_e}) tanpa transkrip."
+                    )
                 reasons = [r for r in _reasons(feats) if r != "Alur pembicaraan padat"] + ["Mode audio + heatmap"]
 
             cand = {
@@ -542,17 +558,18 @@ def lite_content(clip, video_title=""):
     """Konten upload versi lite: judul + hook + caption + hashtag."""
     text = (clip.get("text") or "").strip()
     if not text:
-        base_title = (video_title or "Highlight Live").strip()[:42]
+        base_title = (video_title or "Video").strip()[:36]
+        mm_s = _fmt_mmss(clip.get("start") or 0)
         return {
             "titles": [
-                f"Momen Paling Seru — {base_title}"[:60],
-                f"Detik Paling Pecah! {base_title}"[:60],
-                "Momen Tak Terduga Saat Live",
+                f"Momen {mm_s} — {base_title}"[:60],
+                f"Sorotan {mm_s}! {base_title}"[:60],
+                f"Bagian Puncak {mm_s} — {base_title}"[:60],
             ],
             "recommended": 0,
-            "hook": clip.get("hook") or "Tonton sampai habis, bagian ini paling pecah!",
-            "caption": f"Potongan momen terbaik dari {video_title[:80]}." if video_title else "Potongan momen terbaik.",
-            "hashtags": ["shorts", "clips", "gaming", "highlight"],
+            "hook": clip.get("hook") or f"Sorotan menarik di {mm_s} — tonton sampai habis!",
+            "caption": f"Potongan momen {mm_s} dari {video_title[:80]}." if video_title else f"Potongan momen terbaik pada {mm_s}.",
+            "hashtags": ["shorts", "clips", "highlight"],
             "mode": "lite",
         }
     titles = suggest_titles(clip)

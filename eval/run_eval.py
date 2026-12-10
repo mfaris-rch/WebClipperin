@@ -139,6 +139,8 @@ def run_eval(mode="lite", dataset_path=None, out_path=None):
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "mode": effective_mode,
         "dataset": dataset_path.name,
+        "dataset_type": "synthetic_fixture",
+        "dataset_note": "Fixture sintetis: transkrip dan sinyal audio/heatmap buatan untuk regression test logika find_clips (bukan video YouTube nyata).",
         "hit_criterion": "overlap >= 10.0s OR IoU >= 0.30 against Top-3 clips",
         "summary": {
             "total_videos": len(ds["videos"]),

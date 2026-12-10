@@ -478,7 +478,7 @@ def download_video_range(vid, url, start, end, max_height=1080, progress_cb=None
         return full_cached, 0.0
     pad_s = max(0.0, float(start) - 5.0)
     pad_e = float(end) + 5.0
-    seg_mp4 = DATA / f"{vid}_{h}p_{int(pad_s)}_{int(pad_e)}.mp4"
+    seg_mp4 = DATA / f"{vid}_{h}p_fa_{int(pad_s)}_{int(pad_e)}.mp4"
     if seg_mp4.exists() and seg_mp4.stat().st_size > 1000:
         return seg_mp4, pad_s
     try:
@@ -493,6 +493,7 @@ def download_video_range(vid, url, start, end, max_height=1080, progress_cb=None
                 "format": _video_format_spec(h),
                 "merge_output_format": "mp4",
                 "download_ranges": download_range_func(None, [(pad_s, pad_e)]),
+                "force_keyframes_at_cuts": True,
                 "progress_hooks": hooks,
                 "outtmpl": str(DATA / f"{vid}_{h}p_seg.%(ext)s"),
             },
@@ -515,16 +516,98 @@ def download_video_range(vid, url, start, end, max_height=1080, progress_cb=None
 # ---------- Transkrip ----------
 
 TS_RE = re.compile(
-    r"(\d{2}):(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*"
-    r"(\d{2}):(\d{2}):(\d{2})[.,](\d{3})"
+    r"(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*"
+    r"(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})"
 )
 
 
 def _ts(g):
-    return int(g[0]) * 3600 + int(g[1]) * 60 + int(g[2]) + int(g[3]) / 1000
+    h = int(g[0]) if g[0] is not None else 0
+    return h * 3600 + int(g[1]) * 60 + int(g[2]) + int(g[3]) / 1000
+
+
+def _clean_caption_text(t: str) -> str:
+    """Bersihkan tag HTML/WebVTT dan tag non-ucapan ([Musik], (Tepuk tangan), dll)."""
+    t = re.sub(r"<[^>]+>", " ", str(t or ""))
+    t = re.sub(r"^(align|position|line|size):\S+\s*", "", t)
+    t = re.sub(r"\[[^\]]{1,48}\]|\([^)]{1,48}\)", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _dedup_and_clamp_cues(segs: list[tuple[float, float, str]]) -> list[tuple[float, float, str]]:
+    """Deduplikasi rolling caption YouTube & paksa timestamp monotonik anti-tabrakan."""
+    ordered = sorted(segs, key=lambda x: (float(x[0]), float(x[1])))
+    dedup: list[tuple[float, float, str]] = []
+    for raw_s, raw_e, raw_t in ordered:
+        s = max(0.0, float(raw_s))
+        e = max(s + 0.08, float(raw_e))
+        if e - s < 0.08:
+            continue
+        t = _clean_caption_text(raw_t)
+        if not t:
+            continue
+        if dedup:
+            prev_s, prev_e, prev_t = dedup[-1]
+            is_rolling = s <= prev_e + 0.12
+            if is_rolling and prev_t.lower() == t.lower():
+                dedup[-1] = (prev_s, max(prev_e, e), prev_t)
+                continue
+            if is_rolling and prev_t:
+                prev_low = prev_t.lower()
+                t_low = t.lower()
+                if t_low.startswith(prev_low + " "):
+                    t = t[len(prev_t):].strip(" -.,:")
+                else:
+                    pw = prev_t.split()
+                    cw = t.split()
+                    pw_low = [w.lower() for w in pw]
+                    cw_low = [w.lower() for w in cw]
+                    max_k = min(len(pw), len(cw))
+                    overlap = 0
+                    for k in range(max_k, 1, -1):
+                        if pw_low[-k:] == cw_low[:k]:
+                            overlap = k
+                            break
+                    if overlap:
+                        t = " ".join(cw[overlap:]).strip()
+                if not t:
+                    continue
+            # Paksa tidak tumpang tindih dengan jeda aman 20ms
+            if s < prev_e + 0.02:
+                clamped_prev_e = max(prev_s + 0.12, s - 0.02)
+                dedup[-1] = (prev_s, clamped_prev_e, prev_t)
+                if s < clamped_prev_e + 0.02:
+                    s = clamped_prev_e + 0.02
+                e = max(s + 0.15, e)
+        dedup.append((s, e, t))
+    return dedup
+
+
+def parse_json3(path):
+    """Parse subtitle format JSON3 YouTube menjadi [(start, end, text), ...] bersih & anti-tabrakan."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8", errors="ignore"))
+    except Exception:
+        return []
+    segs = []
+    for ev in (data.get("events") or []):
+        t0 = ev.get("tStartMs")
+        if t0 is None:
+            continue
+        dur_ms = ev.get("dDurationMs") or 2000
+        parts = [s.get("utf8", "") for s in (ev.get("segs") or []) if isinstance(s, dict)]
+        txt = _clean_caption_text("".join(parts))
+        if not txt or txt == "\n":
+            continue
+        s = float(t0) / 1000.0
+        e = max(s + 0.2, (float(t0) + float(dur_ms)) / 1000.0)
+        segs.append((s, e, txt))
+    return _dedup_and_clamp_cues(segs)
 
 
 def parse_subs(path):
+    if Path(path).suffix.lower() == ".json3":
+        return parse_json3(path)
     text = Path(path).read_text(encoding="utf-8", errors="ignore")
     blocks = re.split(r"\n\s*\n", text)
     segs = []
@@ -536,52 +619,22 @@ def parse_subs(path):
         s, e = _ts(g[:4]), _ts(g[4:])
         lines = [ln for ln in b.splitlines()
                  if "-->" not in ln and ln.strip() and not ln.strip().isdigit()]
-        t = re.sub(r"<[^>]+>", "", " ".join(lines)).strip()
-        # buang tag posisi WebVTT
-        t = re.sub(r"^(align|position|line|size):\S+\s*", "", t).strip()
+        t = _clean_caption_text(" ".join(lines))
         if t:
             segs.append((s, e, t))
-    # gabungkan baris auto-caption yang berulang & buang cue transisi 10ms YouTube VTT
-    dedup = []
-    for s, e, t in segs:
-        if e - s < 0.08:
-            continue
-        if dedup:
-            prev_s, prev_e, prev_t = dedup[-1]
-            if prev_t == t:
-                dedup[-1] = (prev_s, e, t)
-                continue
-            # YouTube rolling VTT: baris baru diawali salinan/overlap akhir baris sebelumnya
-            if prev_t:
-                if t.startswith(prev_t + " "):
-                    t = t[len(prev_t):].strip()
-                else:
-                    pw = prev_t.split()
-                    cw = t.split()
-                    max_k = min(len(pw), len(cw))
-                    overlap = 0
-                    for k in range(max_k, 1, -1):
-                        if pw[-k:] == cw[:k]:
-                            overlap = k
-                            break
-                    if overlap:
-                        t = " ".join(cw[overlap:]).strip()
-                if not t:
-                    continue
-        dedup.append((s, e, t))
-    return dedup
+    return _dedup_and_clamp_cues(segs)
 
 
 def load_cached_captions(vid):
-    """Baca file caption .vtt/.srt yang sudah terunduh di folder data/ untuk vid."""
+    """Baca file caption .json3/.vtt/.srt yang sudah terunduh di folder data/ untuk vid."""
     cands = []
     for lang in ("id", "id-ID", "id-orig", "en", "en-US", "en-orig"):
-        for ext in ("vtt", "srt"):
+        for ext in ("json3", "vtt", "srt"):
             p = DATA / f"{vid}.cap.{lang}.{ext}"
             if p.exists():
                 cands.append(p)
     for p in sorted(DATA.glob(f"{vid}.cap.*")):
-        if p.suffix.lower() in (".vtt", ".srt") and p not in cands:
+        if p.suffix.lower() in (".json3", ".vtt", ".srt") and p not in cands:
             cands.append(p)
     for p in cands:
         segs = parse_subs(p)
@@ -590,12 +643,74 @@ def load_cached_captions(vid):
     return None
 
 
-def fetch_captions(vid, url):
-    # pakai cache jika sudah terunduh
+def fetch_captions(vid, url, reason_out=None):
+    """Prioritaskan caption manual -> auto-caption bahasa asli (id/en/orig) tanpa tlang= 429."""
     cached = load_cached_captions(vid)
     if cached:
         return cached
 
+    def _set_reason(msg):
+        if isinstance(reason_out, dict):
+            reason_out["reason"] = msg
+
+    if detect_platform(url) != "youtube":
+        _set_reason("Platform non-YouTube tidak menyediakan caption otomatis (gunakan Whisper/subtitle eksternal).")
+        return None
+
+    # 1) Ambil daftar track subtitle via yt-dlp extract_info (manual dulu, lalu auto-caption asli)
+    info = None
+    last_err = None
+    for strat in ("default", "stealth"):
+        try:
+            with yt_dlp.YoutubeDL({**_base_opts(None, strat), "skip_download": True}) as ydl:
+                info = ydl.extract_info(url, download=False)
+            if info:
+                break
+        except Exception as e:
+            last_err = e
+
+    if info:
+        subs = info.get("subtitles") or {}
+        auto = info.get("automatic_captions") or {}
+        vid_lang = (info.get("language") or "").strip()
+        pref_langs = []
+        for l in ("id", "id-ID", "id-orig", "en", "en-US", "en-GB", "en-orig", vid_lang, f"{vid_lang}-orig" if vid_lang else ""):
+            if l and l not in pref_langs:
+                pref_langs.append(l)
+
+        # Prioritas: manual subtitles -> auto captions tanpa tlang= (hindari 429) -> auto captions lain
+        candidates = []
+        for pool in (subs,):
+            for l in pref_langs + [k for k in pool if k not in pref_langs]:
+                if l in pool:
+                    candidates.append((l, pool[l], False))
+        for pool in (auto,):
+            for l in pref_langs + [k for k in pool if k.endswith("-orig") and k not in pref_langs]:
+                if l in pool:
+                    candidates.append((l, pool[l], True))
+
+        for lang, fmts, skip_tlang in candidates:
+            for ext in ("json3", "vtt", "srt"):
+                fmt_obj = next(
+                    (f for f in (fmts or [])
+                     if f.get("ext") == ext and f.get("url")
+                     and (not skip_tlang or "tlang=" not in f.get("url", ""))),
+                    None,
+                )
+                if not fmt_obj:
+                    continue
+                try:
+                    req = urllib.request.Request(fmt_obj["url"], headers=_HTTP_HEADERS)
+                    raw_txt = urllib.request.urlopen(req, timeout=12).read().decode("utf-8", "replace")
+                    dst = DATA / f"{vid}.cap.{lang}.{ext}"
+                    dst.write_text(raw_txt, encoding="utf-8")
+                    segs = parse_subs(dst)
+                    if len(segs) >= 1:
+                        return segs
+                except Exception as e:
+                    last_err = e
+
+    # 2) Fallback ke yt-dlp writesubtitles dengan ignoreerrors agar 429 di 1 bahasa tidak menggugurkan bahasa lain
     def run(ydl):
         ydl.download([url])
     try:
@@ -603,13 +718,20 @@ def fetch_captions(vid, url):
             lambda b, s="default": {**_base_opts(b, s),
                        "writesubtitles": True,
                        "writeautomaticsub": True,
-                       "subtitleslangs": ["id", "id-ID", "id-orig", "en", "en-US", "en-orig"],
+                       "subtitleslangs": ["id", "en", "en-orig", "id-orig"],
+                       "ignoreerrors": True,
                        "skip_download": True,
                        "outtmpl": str(DATA / f"{vid}.cap.%(ext)s")}, run)
-    except Exception:
-        # tetap cek file yang mungkin sudah berhasil terunduh sebagian (mis. id sukses, en gagal)
-        pass
-    return load_cached_captions(vid)
+    except Exception as e:
+        last_err = e
+
+    res = load_cached_captions(vid)
+    if not res:
+        if last_err and "429" in str(last_err):
+            _set_reason("YouTube membatasi request subtitle (HTTP 429); fallback ke audio+heatmap.")
+        else:
+            _set_reason("Video tidak memiliki caption manual/otomatis yang dapat diambil; fallback ke audio+heatmap.")
+    return res
 
 
 def _patch_av():
@@ -1744,495 +1866,6 @@ def normalize_and_concat(clips: list[dict], out_path: Path, progress_cb=None) ->
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-# ---------- M8b: Render Video Fakta & Headline ----------
-
-def _download_asset(url: str, dst_stem: Path, default_ext: str = ".jpg") -> Path | None:
-    u = (url or "").strip()
-    if not u.startswith("http"):
-        return None
-    try:
-        req = urllib.request.Request(u, headers={"User-Agent": "ClipKuAI/3.0"})
-        with urllib.request.urlopen(req, timeout=18) as r:
-            ctype = (r.headers.get("Content-Type") or "").lower()
-            ext = default_ext
-            if "mp4" in ctype or ".mp4" in u.lower():
-                ext = ".mp4"
-            elif "png" in ctype or ".png" in u.lower():
-                ext = ".png"
-            elif "webp" in ctype or ".webp" in u.lower():
-                ext = ".webp"
-            elif "jpeg" in ctype or "jpg" in ctype:
-                ext = ".jpg"
-            out = dst_stem.with_suffix(ext)
-            out.write_bytes(r.read())
-            if out.stat().st_size > 256:
-                return out
-            out.unlink(missing_ok=True)
-    except Exception:
-        pass
-    return None
-
-
-def render_fact_video(segments: list[dict], out_path: Path, title: str = "Video Fakta", progress_cb=None) -> dict:
-    """Render video vertikal 9:16 (1080x1920, 30fps) dari beberapa segmen (±5 detik/segmen):
-    - Latar belakang footage bebas lisensi (video crop/scale atau gambar zoompan)
-    - Kartu Headline Berita (OG Image/Screenshot + Judul + Sumber) atau Kartu Fakta burned-in
-    - Atribusi sumber & tanggal wajib di bagian bawah."""
-    if not segments:
-        raise ValueError("Minimal 1 segmen diperlukan untuk membuat Video Fakta.")
-    out_path = Path(out_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_dir = DATA / f"fact_tmp_{uuid.uuid4().hex[:8]}"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-
-    font_cand = FONTS_DIR / "DejaVuSans-Bold.ttf"
-    font_reg = FONTS_DIR / "DejaVuSans.ttf"
-    f_bold = f"fontfile='{font_cand.resolve().as_posix().replace(':', chr(92) + ':')}':" if font_cand.exists() else ""
-    f_norm = f"fontfile='{font_reg.resolve().as_posix().replace(':', chr(92) + ':')}':" if font_reg.exists() else f_bold
-
-    seg_files: list[Path] = []
-    n = len(segments)
-    try:
-        for idx, seg in enumerate(segments):
-            if progress_cb:
-                progress_cb(12 + int((idx / n) * 76), f"Merender segmen {idx + 1}/{n}...")
-            seg_dur = max(3.0, min(10.0, float(seg.get("duration") or 5.0)))
-            stype = (seg.get("type") or "fact").strip().lower()
-            main_text = (seg.get("text") or title or "").strip()
-            source_lbl = (seg.get("source_label") or "Sumber: Media Publik").strip()
-            lic_lbl = (seg.get("license_label") or "").strip()
-            src_plat = (seg.get("source_platform") or "").strip()
-
-            bg_url = (seg.get("footage_url") or "").strip()
-            bg_type = (seg.get("footage_type") or "image").strip().lower()
-            bg_path = _download_asset(bg_url, tmp_dir / f"bg_{idx}", ".mp4" if bg_type == "video" else ".jpg") if bg_url else None
-
-            card_img: Path | None = None
-            if seg.get("screenshot_path") and Path(seg["screenshot_path"]).exists():
-                card_img = Path(seg["screenshot_path"])
-            elif seg.get("og_image_url"):
-                card_img = _download_asset(seg["og_image_url"], tmp_dir / f"card_{idx}", ".jpg")
-
-            cmd = ["ffmpeg", "-y"]
-            if bg_path and bg_path.suffix.lower() in (".mp4", ".mov", ".webm"):
-                cmd += ["-stream_loop", "-1", "-i", str(bg_path)]
-                bg_vf = (
-                    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,"
-                    "crop=1080:1920,setsar=1,fps=30,eq=brightness=-0.18,format=yuv420p[bg]"
-                )
-            elif bg_path:
-                cmd += ["-loop", "1", "-framerate", "30", "-i", str(bg_path)]
-                n_frames = max(90, int(seg_dur * 30))
-                bg_vf = (
-                    "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,"
-                    "crop=1080:1920,setsar=1,"
-                    f"zoompan=z='1+0.07*on/{n_frames}':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30,"
-                    "eq=brightness=-0.18,format=yuv420p[bg]"
-                )
-            else:
-                cmd += ["-f", "lavfi", "-i", f"color=c=#0B0F17:s=1080x1920:r=30:d={seg_dur:.2f}"]
-                bg_vf = "[0:v]format=yuv420p[bg]"
-
-            fc_parts = [bg_vf]
-            cur_v = "[bg]"
-
-            if card_img is not None:
-                cmd += ["-loop", "1", "-framerate", "30", "-i", str(card_img)]
-                # Kartu backdrop + gambar headline/screenshot
-                fc_parts.append(
-                    f"{cur_v}drawbox=x=60:y=220:w=960:h=1180:color=0x121826@0.86:t=fill[cbox];"
-                    "[1:v]scale=900:540:force_original_aspect_ratio=decrease,setsar=1[cimg];"
-                    "[cbox][cimg]overlay=(W-w)/2:260[with_img]"
-                )
-                cur_v = "[with_img]"
-                txt_y = 850
-                wrap_w = 28
-                fsize = 44
-            else:
-                fc_parts.append(
-                    f"{cur_v}drawbox=x=60:y=460:w=960:h=820:color=0x121826@0.86:t=fill[fbox]"
-                )
-                cur_v = "[fbox]"
-                txt_y = 560
-                wrap_w = 27
-                fsize = 46
-
-            # Badge tipe segmen (HEADLINE / FAKTA)
-            badge_txt = "HEADLINE BERITA" if stype in ("headline", "screenshot") else f"FAKTA #{idx + 1}"
-            badge_tf = tmp_dir / f"badge_{idx}.txt"
-            badge_tf.write_text(badge_txt, encoding="utf-8")
-            badge_esc = badge_tf.resolve().as_posix().replace(":", "\\:")
-
-            wrapped_main = textwrap.fill(main_text, width=wrap_w)
-            main_tf = tmp_dir / f"main_{idx}.txt"
-            main_tf.write_text(wrapped_main, encoding="utf-8")
-            main_esc = main_tf.resolve().as_posix().replace(":", "\\:")
-
-            attr_lines = [textwrap.fill(source_lbl, width=42)]
-            if lic_lbl and src_plat:
-                attr_lines.append(f"Latar: {src_plat} ({lic_lbl})")
-            attr_tf = tmp_dir / f"attr_{idx}.txt"
-            attr_tf.write_text("\n".join(attr_lines), encoding="utf-8")
-            attr_esc = attr_tf.resolve().as_posix().replace(":", "\\:")
-
-            badge_y = 175 if card_img is not None else 485
-            fc_parts.append(
-                f"{cur_v}"
-                f"drawtext={f_bold}textfile='{badge_esc}':reload=0:fontsize=28:fontcolor=#93C5FD:"
-                f"box=1:boxcolor=0x2563EB@0.85:boxborderw=10:x=84:y={badge_y},"
-                f"drawtext={f_bold}textfile='{main_esc}':reload=0:fontsize={fsize}:fontcolor=white:"
-                f"line_spacing=12:x=(w-text_w)/2:y={txt_y},"
-                f"drawtext={f_norm}textfile='{attr_esc}':reload=0:fontsize=26:fontcolor=#E2E8F0:"
-                f"box=1:boxcolor=0x090D16@0.80:boxborderw=12:x=(w-text_w)/2:y=h-220[vout]"
-            )
-
-            # Audio senyap 48kHz stereo agar MP4 selalu valid untuk pemutar & concat
-            cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
-            aud_idx = 2 if card_img is not None else 1
-
-            seg_out = tmp_dir / f"seg_{idx:02d}.mp4"
-            cmd += [
-                "-t", f"{seg_dur:.2f}",
-                "-filter_complex", ";".join(fc_parts),
-                "-map", "[vout]", "-map", f"{aud_idx}:a:0",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                "-pix_fmt", "yuv420p", "-r", "30",
-                "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
-                "-movflags", "+faststart",
-                str(seg_out),
-            ]
-            sh(cmd)
-            seg_files.append(seg_out)
-
-        if progress_cb:
-            progress_cb(90, "Menggabungkan semua segmen Video Fakta...")
-        list_file = tmp_dir / "fact_concat.txt"
-        lines = [f"file '{sf.resolve().as_posix().replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'" for sf in seg_files]
-        list_file.write_text("\n".join(lines), encoding="utf-8")
-        sh([
-            "ffmpeg", "-y", "-f", "concat", "-safe", "0",
-            "-i", str(list_file), "-c", "copy", "-movflags", "+faststart",
-            str(out_path),
-        ])
-        meta = probe_video(out_path)
-        return {
-            "file": out_path.name,
-            "duration": round(float(meta.get("duration") or 0), 2),
-            "width": int(meta.get("width") or 1080),
-            "height": int(meta.get("height") or 1920),
-            "n_segments": n,
-        }
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-
-# ---------- NLE Multi-Track Compositing (Cut/Merge + Overlay PIP + Custom Text + ASS) ----------
-
-_NLE_FONT_MAP = {
-    "montserrat": "Montserrat-Bold.ttf",
-    "anton": "Anton-Regular.ttf",
-    "bebas neue": "BebasNeue-Regular.ttf",
-    "oswald": "Oswald-Bold.ttf",
-    "poppins": "Poppins-Bold.ttf",
-    "playfair display": "PlayfairDisplay-Bold.ttf",
-    "bangers": "Bangers-Regular.ttf",
-    "jetbrains mono": "JetBrainsMono-Bold.ttf",
-    "cinzel": "Cinzel-Bold.ttf",
-    "plus jakarta sans": "PlusJakartaSans-Bold.ttf",
-    "inter": "PlusJakartaSans-Bold.ttf",
-}
-
-
-def _resolve_nle_font(font_name: str | None) -> Path:
-    key = (font_name or "").strip().lower()
-    fname = _NLE_FONT_MAP.get(key)
-    if fname:
-        p = FONTS_DIR / fname
-        if p.exists() and p.stat().st_size > 1000:
-            return p
-    for cand in (
-        FONTS_DIR / "DejaVuSans-Bold.ttf",
-        Path("C:/Windows/Fonts/arialbd.ttf"),
-        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-    ):
-        if cand.exists():
-            return cand
-    return FONTS_DIR / "DejaVuSans-Bold.ttf"
-
-
-def _norm_coord(v, default=0.5):
-    try:
-        f = float(v)
-    except (TypeError, ValueError):
-        return default
-    if f > 1.5:
-        f = f / 100.0
-    return max(0.02, min(0.98, f))
-
-
-def _norm_opacity(v, default=1.0):
-    try:
-        f = float(v)
-    except (TypeError, ValueError):
-        return default
-    if f > 1.5:
-        f = f / 100.0
-    return max(0.05, min(1.0, f))
-
-
-def render_nle_timeline(
-    video_path: Path,
-    out_path: Path,
-    video_segments: list[dict],
-    overlays: list[dict] | None = None,
-    text_layers: list[dict] | None = None,
-    format: str = "9:16",
-    crop_position: str = "center",
-    ass_path: Path | None = None,
-    smart_x=None,
-    music: bool = False,
-    split: str | None = None,
-    bg_blur: bool = False,
-    watermark_text: str | None = None,
-    watermark_pos: str = "top-right",
-    progress_cb=None,
-) -> dict:
-    """Render NLE Multi-Track secara presisi:
-    1) Potong & gabung video_segments + framing -> base_video (1080x1920/rasio terpilih, 30fps, yuv420p, AAC 48kHz).
-    2) Komposisi Overlay PIP (image/video, scale, opacity, enable='between(t,s,e)').
-    3) Render Custom Text Layers (font .ttf lokal, stroke, bg pill, koordinat) + Auto-Subtitle .ass."""
-    if format not in FORMATS:
-        format = "9:16"
-    ow, oh, ratio = FORMATS[format]
-    overlays = list(overlays or [])
-    text_layers = list(text_layers or [])
-    if not video_segments:
-        raise ValueError("Minimal 1 segmen video diperlukan.")
-
-    out_path = Path(out_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_dir = DATA / f"nle_tmp_{uuid.uuid4().hex[:8]}"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-
-    try:
-        # --- Tahap 1: Potong & Gabung Segmen Video + Framing ---
-        if split == "podcast" and format == "9:16":
-            base_vf = _podcast_split_filter(ow, oh)
-        elif split in ("left", "right") and format == "9:16":
-            base_vf = _split_filter(split)
-        elif bg_blur and format == "9:16":
-            base_vf = _blurbg_filter(ow, oh)
-        else:
-            orig_size = _probe_video_size(video_path) if smart_x is not None else None
-            crop_f = _crop_filter(ratio, crop_position, smart_x=smart_x, orig_size=orig_size)
-            base_vf = f"{crop_f},scale={ow}:{oh}:flags=lanczos"
-
-        seg_clips: list[Path] = []
-        n_seg = len(video_segments)
-        src_meta = probe_video(video_path)
-        src_has_audio = bool(src_meta.get("has_audio"))
-
-        for idx, seg in enumerate(video_segments):
-            if progress_cb:
-                progress_cb(18 + int((idx / max(1, n_seg)) * 32), f"Memotong segmen {idx + 1}/{n_seg} (presisi frame)...")
-            s = max(0.0, float(seg.get("start") or seg.get("sourceStart") or 0))
-            e = float(seg.get("end") or seg.get("sourceEnd") or (s + 1.0))
-            dur = max(0.2, e - s)
-            pre = max(0.0, s - 2.0)
-            skip = s - pre
-            seg_out = tmp_dir / f"seg_{idx:02d}.mp4"
-            vf = f"setpts=PTS-STARTPTS,{base_vf},setsar=1,fps=30,format=yuv420p"
-
-            cmd = ["ffmpeg", "-y"]
-            if pre > 0:
-                cmd += ["-ss", f"{pre:.3f}"]
-            cmd += ["-i", str(video_path)]
-            if not src_has_audio:
-                cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000", "-shortest"]
-            cmd += ["-ss", f"{skip:.3f}", "-t", f"{dur:.3f}", "-vf", vf]
-            if src_has_audio:
-                cmd += ["-af", "asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo"]
-                cmd += ["-map", "0:v:0", "-map", "0:a:0"]
-            else:
-                cmd += ["-map", "0:v:0", "-map", "1:a:0"]
-            cmd += [
-                "-avoid_negative_ts", "make_zero",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-                "-pix_fmt", "yuv420p", "-r", "30",
-                "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
-                str(seg_out),
-            ]
-            sh(cmd)
-            seg_clips.append(seg_out)
-
-        base_vid = tmp_dir / "base_merged.mp4"
-        if len(seg_clips) == 1:
-            base_vid = seg_clips[0]
-        else:
-            if progress_cb:
-                progress_cb(52, "Menggabungkan segmen video...")
-            list_file = tmp_dir / "nle_concat.txt"
-            lines = [f"file '{sc.resolve().as_posix().replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'" for sc in seg_clips]
-            list_file.write_text("\n".join(lines), encoding="utf-8")
-            sh(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", str(base_vid)])
-
-        total_dur = float(probe_video(base_vid).get("duration") or 1.0)
-
-        # --- Tahap 2 & 3: Komposisi Overlay PIP + Auto-Subtitle .ass + Custom Text ---
-        if progress_cb:
-            progress_cb(65, "Menyusun layer Overlay & Teks Kustom...")
-
-        cmd = ["ffmpeg", "-y", "-i", str(base_vid)]
-        n_in = 1
-        music_idx = None
-        if music:
-            pad = music_pad()
-            cmd += ["-stream_loop", "-1", "-i", str(pad)]
-            music_idx = n_in
-            n_in += 1
-
-        valid_overlays: list[tuple[int, dict]] = []
-        for ov in overlays:
-            fpath = Path(str(ov.get("file_path") or ""))
-            if not fpath.exists() or not fpath.is_file():
-                continue
-            otype = (ov.get("type") or ov.get("media_type") or "image").lower()
-            if otype == "video":
-                cmd += ["-stream_loop", "-1", "-i", str(fpath)]
-            else:
-                cmd += ["-loop", "1", "-framerate", "30", "-i", str(fpath)]
-            valid_overlays.append((n_in, ov))
-            n_in += 1
-
-        fc_parts: list[str] = []
-        cur_v = "[0:v]"
-
-        # Overlay chain
-        for idx, (in_idx, ov) in enumerate(valid_overlays):
-            st = max(0.0, float(ov.get("start") or 0.0))
-            en = min(total_dur, float(ov.get("end") or total_dur))
-            if en <= st:
-                continue
-            x_n = _norm_coord(ov.get("x"), 0.5)
-            y_n = _norm_coord(ov.get("y"), 0.3)
-            sc = max(0.15, min(3.5, float(ov.get("scale") or 1.0)))
-            op = _norm_opacity(ov.get("opacity"), 1.0)
-            target_w = max(48, int(round(ow * 0.36 * sc)))
-            if target_w % 2 == 1:
-                target_w += 1
-            px = int(round(x_n * ow))
-            py = int(round(y_n * oh))
-            ov_lbl = f"[ov{idx}]"
-            out_lbl = f"[vov{idx}]"
-            fc_parts.append(
-                f"[{in_idx}:v]scale={target_w}:-2,format=rgba,colorchannelmixer=aa={op:.2f}{ov_lbl};"
-                f"{cur_v}{ov_lbl}overlay=x={px}-w/2:y={py}-h/2:enable='between(t,{st:.3f},{en:.3f})'{out_lbl}"
-            )
-            cur_v = out_lbl
-
-        # Auto-Subtitle (.ass)
-        post_filters: list[str] = []
-        if ass_path and Path(ass_path).exists():
-            sub_f = f"subtitles='{_ff_path(ass_path)}'"
-            if FONTS_DIR.is_dir() and any(FONTS_DIR.iterdir()):
-                sub_f += f":fontsdir='{_ff_path(FONTS_DIR)}'"
-            post_filters.append(sub_f)
-
-        # Custom Text Layers (drawtext dengan font .ttf lokal)
-        for idx, tl in enumerate(text_layers):
-            txt_val = str(tl.get("text") or "").strip()
-            if not txt_val:
-                continue
-            st = max(0.0, float(tl.get("start") or 0.0))
-            en = min(total_dur, float(tl.get("end") or total_dur))
-            if en <= st:
-                continue
-            font_p = _resolve_nle_font(tl.get("font"))
-            tf = tmp_dir / f"txt_{idx}.txt"
-            tf.write_text(txt_val, encoding="utf-8")
-            tf_esc = _ff_path(tf)
-            fp_esc = _ff_path(font_p)
-
-            raw_fs = float(tl.get("font_size") or tl.get("size") or 36)
-            sc = max(0.25, min(3.5, float(tl.get("scale") or 1.0)))
-            # Skala ukuran font proporsional ke kanvas 1920px
-            fs = max(24, min(220, int(round(raw_fs * (oh / 720.0) * sc))))
-            color = (tl.get("color") or "#FFFFFF").strip()
-            op = _norm_opacity(tl.get("opacity"), 1.0)
-            sw = max(0.0, float(tl.get("stroke_width") if tl.get("stroke_width") is not None else (tl.get("strokeW") or 2)))
-            sc_col = (tl.get("stroke_color") or tl.get("strokeColor") or "#000000").strip()
-            bg_col = (tl.get("bg_color") or tl.get("bg") or "").strip()
-
-            x_n = _norm_coord(tl.get("x"), 0.5)
-            y_n = _norm_coord(tl.get("y"), 0.7)
-            px = int(round(x_n * ow))
-            py = int(round(y_n * oh))
-
-            dt = (
-                f"drawtext=fontfile='{fp_esc}':textfile='{tf_esc}':reload=0:"
-                f"fontsize={fs}:fontcolor={color}@{op:.2f}:"
-                f"borderw={sw * 2:.1f}:bordercolor={sc_col}@{op:.2f}:"
-                f"x={px}-text_w/2:y={py}-text_h/2:"
-                f"enable='between(t,{st:.3f},{en:.3f})'"
-            )
-            if bg_col and bg_col.lower() != "transparent":
-                dt += f":box=1:boxcolor={bg_col}@0.90:boxborderw=14"
-            post_filters.append(dt)
-
-        if watermark_text and str(watermark_text).strip():
-            post_filters.append(_watermark_text_filter(str(watermark_text).strip(), watermark_pos, ow, oh))
-
-        if post_filters:
-            fc_parts.append(f"{cur_v}{','.join(post_filters)},format=yuv420p[vout]")
-            vmap = "[vout]"
-        elif fc_parts:
-            fc_parts.append(f"{cur_v}format=yuv420p[vout]")
-            vmap = "[vout]"
-        else:
-            vmap = None
-
-        if music_idx is not None:
-            fc_parts.append(
-                f"[{music_idx}:a]volume=0.12,atrim=0:{total_dur:.2f}[m];"
-                "[m][0:a]sidechaincompress=threshold=0.04:ratio=5:attack=250:release=900[d];"
-                "[0:a][d]amix=inputs=2:duration=first:dropout_transition=0[aout]"
-            )
-            amap = "[aout]"
-        else:
-            amap = "0:a"
-
-        if progress_cb:
-            progress_cb(82, "Merender video akhir NLE...")
-
-        if fc_parts:
-            cmd += ["-filter_complex", ";".join(fc_parts)]
-            if vmap:
-                cmd += ["-map", vmap]
-            else:
-                cmd += ["-map", "0:v:0"]
-            cmd += ["-map", amap]
-        else:
-            cmd += ["-map", "0:v:0", "-map", "0:a:0"]
-
-        cmd += [
-            "-t", f"{total_dur:.3f}",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-            "-pix_fmt", "yuv420p", "-r", "30",
-            "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
-            "-movflags", "+faststart",
-            str(out_path),
-        ]
-        sh(cmd)
-        meta = probe_video(out_path)
-        return {
-            "file": out_path.name,
-            "duration": round(float(meta.get("duration") or total_dur), 2),
-            "width": int(meta.get("width") or ow),
-            "height": int(meta.get("height") or oh),
-        }
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-
 
 # ---------- M7: Album Mode (Loop Video / Cover + Musik Full Album) ----------
 
@@ -2304,12 +1937,23 @@ def render_album(
         if progress_cb:
             progress_cb(12, "Memeriksa durasi eksak setiap lagu...")
         probed: list[dict] = []
-        for t in tracks:
+        for idx, t in enumerate(tracks, 1):
             p = Path(t["path"])
             meta = probe_audio(p)
+            t_title = (t.get("title") or "").strip()
+            if not t_title or t_title.startswith("aud_"):
+                sidecar = p.with_suffix(".json")
+                if sidecar.exists():
+                    try:
+                        sc = json.loads(sidecar.read_text(encoding="utf-8"))
+                        t_title = (sc.get("title") or Path(sc.get("filename") or "").stem).strip()
+                    except Exception:
+                        pass
+            if not t_title or t_title.startswith("aud_"):
+                t_title = p.stem if not p.stem.startswith("aud_") else f"Lagu {idx}"
             probed.append({
                 "path": p,
-                "title": (t.get("title") or p.stem).strip() or "Lagu",
+                "title": t_title,
                 "duration": float(meta["duration"]),
             })
 

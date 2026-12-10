@@ -193,53 +193,284 @@ def _fetch_google_trends(country: str, category: str) -> list[dict]:
 
 def _fmt_views_id(v: int) -> str:
     if v >= 1_000_000:
-        return f"{v / 1_000_000:.1f} jt views".replace(".0 ", " ")
+        return f"{v / 1_000_000:.1f}M views".replace(".0M", "M")
     if v >= 1_000:
-        return f"{round(v / 1_000)} rb views"
+        return f"{v / 1_000:.1f}K views".replace(".0K", "K")
     return f"{v} views" if v > 0 else "Populer"
 
 
-def _fetch_youtube_trending(country: str, category: str) -> list[dict]:
+def _fmt_dur_short(sec: float | int) -> str:
+    s = max(0, int(round(float(sec or 0))))
+    h = s // 3600
+    m = (s % 3600) // 60
+    r = s % 60
+    if h > 0:
+        return f"{h}:{m:02d}:{r:02d}"
+    return f"{m}:{r:02d}"
+
+
+def _parse_iso_dur(iso: str) -> int:
+    m = re.match(r"^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$", str(iso or "").strip())
+    if not m:
+        return 0
+    return int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0)
+
+
+_YT_API_CAT_ID = {
+    "politics": "25",
+    "finance": "25",
+    "national": "25",
+    "entertainment": "24",
+    "sports": "17",
+    "technology": "28",
+}
+
+
+def _fetch_youtube_viral_videos(country: str, category: str) -> tuple[list[dict], str]:
+    """Ambil video & Shorts viral via YouTube Data API v3 (jika key tersedia) atau fallback yt-dlp."""
     geo = (country or "ID").upper()
-    q_map = _YT_QUERY_MAP.get(category) or _YT_QUERY_MAP["all"]
-    query = q_map.get(geo) or q_map.get("ID") or f"trending {geo} {category}"
-    out: list[dict] = []
-    try:
-        res = pipeline._extract_search_target(f"ytsearch8:{query}", playlistend=8)
-        now_str = datetime.now(_WIB).strftime("%d %b %Y, %H:%M WIB")
-        for idx, e in enumerate((res or {}).get("entries") or []):
-            if not isinstance(e, dict):
-                continue
-            vid = (e.get("id") or "").strip()
-            title = (e.get("title") or "").strip()
-            if not vid or not title:
-                continue
-            channel = (e.get("channel") or e.get("uploader") or "YouTube").strip()
-            views = int(e.get("view_count") or 0)
-            url = (e.get("url") or f"https://www.youtube.com/watch?v={vid}").strip()
-            if not url.startswith("http"):
-                url = f"https://www.youtube.com/watch?v={vid}"
-            cat_val = category if category != "all" else _guess_category(title, "entertainment")
-            out.append({
-                "id": f"yt_{geo}_{vid}",
-                "topic": title,
-                "category": cat_val,
-                "source": "YouTube",
-                "traffic_or_views": _fmt_views_id(views),
-                "published_at": now_str,
-                "related_articles": [{
+    yt_key = config.youtube_api_key()
+    now_str = datetime.now(_WIB).strftime("%d %b %Y, %H:%M WIB")
+    videos: list[dict] = []
+    seen_ids: set[str] = set()
+
+    if yt_key:
+        try:
+            params = {
+                "part": "snippet,statistics,contentDetails",
+                "chart": "mostPopular",
+                "regionCode": geo,
+                "maxResults": "16",
+                "key": yt_key,
+            }
+            cat_id = _YT_API_CAT_ID.get(category)
+            if cat_id:
+                params["videoCategoryId"] = cat_id
+            api_url = "https://www.googleapis.com/youtube/v3/videos?" + urllib.parse.urlencode(params)
+            data = json.loads(_http_get_text(api_url, timeout=12))
+            for it in (data.get("items") or []):
+                vid = (it.get("id") or "").strip()
+                sn = it.get("snippet") or {}
+                st = it.get("statistics") or {}
+                cd = it.get("contentDetails") or {}
+                title = (sn.get("title") or "").strip()
+                if not vid or not title or vid in seen_ids:
+                    continue
+                seen_ids.add(vid)
+                dur = _parse_iso_dur(cd.get("duration") or "")
+                views = int(st.get("viewCount") or 0)
+                thumbs = sn.get("thumbnails") or {}
+                thumb = (
+                    (thumbs.get("high") or {}).get("url")
+                    or (thumbs.get("medium") or {}).get("url")
+                    or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+                )
+                plat = "youtube_shorts" if (0 < dur <= 60) else "youtube"
+                url = f"https://www.youtube.com/shorts/{vid}" if plat == "youtube_shorts" else f"https://www.youtube.com/watch?v={vid}"
+                pub = (sn.get("publishedAt") or "")[:10] or now_str
+                videos.append({
+                    "id": f"{plat}_{vid}",
+                    "video_id": vid,
+                    "platform": plat,
                     "title": title,
-                    "media": f"YouTube · {channel}",
+                    "channel": (sn.get("channelTitle") or "YouTube").strip(),
+                    "thumbnail": thumb,
+                    "view_count": views,
+                    "views_text": _fmt_views_id(views),
+                    "duration": dur,
+                    "duration_text": _fmt_dur_short(dur) if dur > 0 else "Video",
+                    "published_at": pub,
+                    "embed_url": f"https://www.youtube.com/embed/{vid}?autoplay=1&rel=0",
                     "url": url,
-                    "date": now_str,
-                }],
-                "license_note": LICENSE_NOTE,
+                    "category": category if category != "all" else _guess_category(title, "entertainment"),
+                })
+            if videos:
+                return videos, "YouTube API v3 (Resmi)"
+        except Exception:
+            pass
+
+    # Fallback otomatis via yt-dlp: gabungkan video reguler + Shorts viral
+    q_map = _YT_QUERY_MAP.get(category) or _YT_QUERY_MAP["all"]
+    q_main = q_map.get(geo) or q_map.get("ID") or f"trending {geo} {category}"
+    q_shorts = f"shorts viral {geo.lower()} hari ini" if category == "all" else f"shorts {q_main}"
+
+    for target, limit in ((f"ytsearch10:{q_main}", 10), (f"ytsearch8:{q_shorts}", 8)):
+        try:
+            res = pipeline._extract_search_target(target, playlistend=limit)
+            for e in (res or {}).get("entries") or []:
+                if not isinstance(e, dict):
+                    continue
+                vid = (e.get("id") or "").strip()
+                title = (e.get("title") or "").strip()
+                if not vid or not title or vid in seen_ids:
+                    continue
+                if e.get("is_live") or e.get("live_status") == "is_live":
+                    continue
+                dur = int(e.get("duration") or 0)
+                seen_ids.add(vid)
+                channel = (e.get("channel") or e.get("uploader") or "YouTube").strip()
+                views = int(e.get("view_count") or 0)
+                thumb = pipeline._pick_thumbnail(e, vid) or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+                raw_url = (e.get("url") or "").strip()
+                is_short = (0 < dur <= 60) or ("/shorts/" in raw_url)
+                plat = "youtube_shorts" if is_short else "youtube"
+                url = f"https://www.youtube.com/shorts/{vid}" if is_short else f"https://www.youtube.com/watch?v={vid}"
+                videos.append({
+                    "id": f"{plat}_{vid}",
+                    "video_id": vid,
+                    "platform": plat,
+                    "title": title,
+                    "channel": channel,
+                    "thumbnail": thumb,
+                    "view_count": views,
+                    "views_text": _fmt_views_id(views),
+                    "duration": dur,
+                    "duration_text": _fmt_dur_short(dur) if dur > 0 else "Video",
+                    "published_at": now_str,
+                    "embed_url": f"https://www.youtube.com/embed/{vid}?autoplay=1&rel=0",
+                    "url": url,
+                    "category": category if category != "all" else _guess_category(title, "entertainment"),
+                })
+        except Exception:
+            pass
+
+    return videos[:16], "Fallback yt-dlp"
+
+
+def _fetch_social_short_radar(country: str, category: str, google_topics: list[dict]) -> list[dict]:
+    """Tarik video viral bergaya TikTok & IG Reels Indonesia via yt-dlp dengan graceful fallback."""
+    geo = (country or "ID").upper()
+    now_str = datetime.now(_WIB).strftime("%d %b %Y, %H:%M WIB")
+    seed_kw = (google_topics[0]["topic"] if google_topics else "indonesia")[:32]
+    out: list[dict] = []
+    seen: set[str] = set()
+
+    queries = [
+        ("tiktok", f"tiktok viral {geo.lower()} hari ini {seed_kw}".strip()),
+        ("instagram_reels", f"reels instagram viral {geo.lower()} hari ini".strip()),
+    ]
+    for plat, q in queries:
+        found = 0
+        try:
+            res = pipeline._extract_search_target(f"ytsearch5:{q}", playlistend=5)
+            for e in (res or {}).get("entries") or []:
+                if not isinstance(e, dict):
+                    continue
+                vid = (e.get("id") or "").strip()
+                title = (e.get("title") or "").strip()
+                if not vid or not title or vid in seen:
+                    continue
+                dur = int(e.get("duration") or 0)
+                if dur > 180:
+                    continue
+                seen.add(vid)
+                channel = (e.get("channel") or e.get("uploader") or ("TikTok Radar" if plat == "tiktok" else "Reels Radar")).strip()
+                views = int(e.get("view_count") or 0)
+                thumb = pipeline._pick_thumbnail(e, vid) or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+                url = f"https://www.youtube.com/shorts/{vid}" if (0 < dur <= 60) else f"https://www.youtube.com/watch?v={vid}"
+                out.append({
+                    "id": f"{plat}_{vid}",
+                    "video_id": vid,
+                    "platform": plat,
+                    "title": title,
+                    "channel": channel,
+                    "thumbnail": thumb,
+                    "view_count": views,
+                    "views_text": _fmt_views_id(views),
+                    "duration": dur or 30,
+                    "duration_text": _fmt_dur_short(dur or 30),
+                    "published_at": now_str,
+                    "embed_url": f"https://www.youtube.com/embed/{vid}?autoplay=1&rel=0",
+                    "url": url,
+                    "category": category if category != "all" else _guess_category(title, "entertainment"),
+                })
+                found += 1
+                if found >= 3:
+                    break
+        except Exception:
+            pass
+
+        # Graceful fallback kartu referensi tagar jika platform membatasi akses tanpa login
+        if found == 0:
+            tag_slug = re.sub(r"[^a-zA-Z0-9]+", "", seed_kw.lower()) or "viralindonesia"
+            ref_url = (
+                f"https://www.tiktok.com/tag/{tag_slug}"
+                if plat == "tiktok"
+                else f"https://www.instagram.com/explore/tags/{tag_slug}/"
+            )
+            out.append({
+                "id": f"{plat}_ref_{tag_slug}",
+                "video_id": "",
+                "platform": plat,
+                "title": f"Tagar Ramai #{tag_slug} ({geo})",
+                "channel": "TikTok Trending" if plat == "tiktok" else "Instagram Reels",
+                "thumbnail": "",
+                "view_count": 0,
+                "views_text": "Trending Tagar",
+                "duration": 0,
+                "duration_text": "Referensi",
+                "published_at": now_str,
+                "embed_url": "",
+                "url": ref_url,
+                "is_reference": True,
+                "category": category if category != "all" else "entertainment",
             })
-            if len(out) >= 6:
-                break
-    except Exception:
-        pass
     return out
+
+
+def resolve_preview_stream(url: str) -> dict:
+    """Kembalikan embed_url atau stream URL yang bisa diputar langsung di inline preview UI."""
+    u = (url or "").strip()
+    if not u:
+        raise ValueError("URL video kosong.")
+    vid = pipeline._video_id(u)
+    plat = pipeline.detect_platform(u)
+    if plat == "youtube" and vid:
+        return {
+            "kind": "iframe",
+            "embed_url": f"https://www.youtube.com/embed/{vid}?autoplay=1&rel=0",
+            "url": u,
+        }
+    if plat == "tiktok":
+        m = re.search(r"/video/(\d+)", u)
+        if m:
+            return {
+                "kind": "iframe",
+                "embed_url": f"https://www.tiktok.com/embed/v2/{m.group(1)}",
+                "url": u,
+            }
+    if plat == "instagram":
+        m = re.search(r"/(?:reel|reels|p)/([A-Za-z0-9_-]+)", u)
+        if m:
+            return {
+                "kind": "iframe",
+                "embed_url": f"https://www.instagram.com/reel/{m.group(1)}/embed/",
+                "url": u,
+            }
+    return {"kind": "external", "embed_url": "", "url": u}
+
+
+def _fetch_youtube_trending(country: str, category: str) -> list[dict]:
+    """Wrapper kompatibilitas untuk item topik YouTube."""
+    vids, _ = _fetch_youtube_viral_videos(country, category)
+    return [
+        {
+            "id": v["id"],
+            "topic": v["title"],
+            "category": v["category"],
+            "source": "YouTube",
+            "traffic_or_views": v["views_text"],
+            "published_at": v["published_at"],
+            "related_articles": [{
+                "title": v["title"],
+                "media": f"YouTube · {v['channel']}",
+                "url": v["url"],
+                "date": v["published_at"],
+            }],
+            "license_note": LICENSE_NOTE,
+        }
+        for v in vids[:6]
+    ]
 
 
 def _x_api_key() -> str:
@@ -289,7 +520,7 @@ def _fetch_x_trends(country: str, category: str) -> tuple[list[dict], dict]:
 
 
 def get_trending(country: str = "ID", category: str = "all", refresh: bool = False) -> dict:
-    """Ambil gabungan trending Google + YouTube + X (opsional) dengan cache 1 jam."""
+    """Ambil Visual Viral Video Radar (YouTube, Shorts, TikTok, IG Reels) + Berita Google Trends (cache 1 jam)."""
     geo = (country or "ID").strip().upper()
     cat = (category or "all").strip().lower()
     if cat not in CATEGORIES:
@@ -303,20 +534,53 @@ def get_trending(country: str = "ID", category: str = "all", refresh: bool = Fal
         return data
 
     google_items = _fetch_google_trends(geo, cat)
-    yt_items = _fetch_youtube_trending(geo, cat)
+    yt_videos, yt_mode = _fetch_youtube_viral_videos(geo, cat)
+    social_videos = _fetch_social_short_radar(geo, cat, google_items)
     x_items, x_status = _fetch_x_trends(geo, cat)
 
-    combined = google_items + yt_items + x_items
+    viral_videos = yt_videos + social_videos
+    trending_topics = google_items + x_items
+    yt_as_topics = [
+        {
+            "id": v["id"],
+            "topic": v["title"],
+            "category": v["category"],
+            "source": "YouTube",
+            "traffic_or_views": v["views_text"],
+            "published_at": v["published_at"],
+            "related_articles": [{
+                "title": v["title"],
+                "media": f"YouTube · {v['channel']}",
+                "url": v["url"],
+                "date": v["published_at"],
+            }],
+            "license_note": LICENSE_NOTE,
+        }
+        for v in yt_videos[:6]
+    ]
+    combined = google_items + yt_as_topics + x_items
+
+    n_yt = sum(1 for v in viral_videos if v["platform"] == "youtube")
+    n_shorts = sum(1 for v in viral_videos if v["platform"] == "youtube_shorts")
+    n_tt = sum(1 for v in viral_videos if v["platform"] == "tiktok")
+    n_ig = sum(1 for v in viral_videos if v["platform"] == "instagram_reels")
+
     payload = {
         "country": geo,
         "category": cat,
         "cached": False,
         "fetched_at": datetime.now(_WIB).strftime("%d %b %Y, %H:%M WIB"),
+        "youtube_source": yt_mode,
         "sources_status": {
             "google": {"status": "ok" if google_items else "empty", "count": len(google_items)},
-            "youtube": {"status": "ok" if yt_items else "empty", "count": len(yt_items)},
+            "youtube": {"status": "ok" if yt_videos else "empty", "count": n_yt + n_shorts, "mode": yt_mode},
+            "youtube_shorts": {"status": "ok" if n_shorts else "empty", "count": n_shorts},
+            "tiktok": {"status": "ok" if n_tt else "empty", "count": n_tt},
+            "instagram_reels": {"status": "ok" if n_ig else "empty", "count": n_ig},
             "x": x_status,
         },
+        "viral_videos": viral_videos,
+        "trending_topics": trending_topics,
         "items": combined,
     }
     _TREND_CACHE[ckey] = (now, payload)
@@ -369,12 +633,14 @@ def _normalize_articles(articles: list[dict] | None) -> list[dict]:
         media = (a.get("media") or a.get("source") or "").strip()
         url = (a.get("url") or "").strip()
         date = (a.get("date") or "").strip()
-        if title or media:
+        summary = (a.get("summary") or a.get("description") or "").strip()
+        if title or media or summary:
             out.append({
                 "title": title or "Artikel Referensi",
                 "media": media or "Sumber Publik",
                 "url": url,
                 "date": date or datetime.now(_WIB).strftime("%d %b %Y"),
+                "summary": summary,
             })
     return out
 
@@ -427,29 +693,80 @@ def generate_ig_content(topic: str, category: str = "national", articles: list[d
                 "sources_used": srcs,
             }
 
-    # Fallback terstruktur (Lite Mode) — selalu mencantumkan media + tanggal sumber
+    # Fallback terstruktur (Lite Mode) — olah ringkasan/judul tiap artikel menjadi poin & slide yang bervariasi
     s0 = srcs[0] if len(srcs) > 0 else None
     s1 = srcs[1] if len(srcs) > 1 else s0
-    s2 = srcs[2] if len(srcs) > 2 else s0
+    s2 = srcs[2] if len(srcs) > 2 else (srcs[1] if len(srcs) > 1 else s0)
     c0, c1, c2 = _cite(s0), _cite(s1), _cite(s2)
 
-    sensitive = cat in ("politics", "finance")
-    verify_tag = " [Catatan: kategori sensitif — kutip langsung laporan resmi]" if sensitive else ""
+    # Kumpulkan kalimat deskripsi/ringkasan yang berbeda dari judul agar poin & slide tidak berulang
+    extra_sents: list[tuple[str, str]] = []
+    for src in srcs:
+        cite = _cite(src)
+        for sent in re.split(r"(?<=[.!?])\s+", src.get("summary") or ""):
+            sent = sent.strip()
+            if len(sent) >= 25 and sent.lower() != (src.get("title") or "").lower():
+                if sent not in [x[0] for x in extra_sents]:
+                    extra_sents.append((sent, cite))
 
-    hook = f"Sedang ramai dibahas: {clean_topic} {c0}."
+    sensitive = cat in ("politics", "finance")
+    verify_tag = " [Kategori sensitif: kutip langsung laporan resmi]" if sensitive else ""
+    lite_note = "Ide disusun dari ringkasan berita mode lokal (Lite Mode, tanpa LLM)."
+
+    p1_detail = (
+        f"Topik \"{clean_topic}\" mencuat seiring laporan awal berjudul \"{s0['title']}\" {c0}."
+        if s0 else f"Topik \"{clean_topic}\" sedang ramai dibicarakan publik."
+    )
+    if len(extra_sents) >= 1:
+        p2_detail = f"{extra_sents[0][0]} {extra_sents[0][1]}."
+    elif s1 and s1 is not s0 and s1["title"] != s0["title"]:
+        p2_detail = f"Media lain turut menyoroti detail: \"{s1['title']}\" {c1}."
+    else:
+        p2_detail = f"Sorotan utama merujuk pada rilis terbaru dari {s1['media']} pada {s1['date']} mengenai {clean_topic} {c1}."
+
+    if len(extra_sents) >= 2:
+        p3_detail = f"{extra_sents[1][0]} {extra_sents[1][1]}.{verify_tag}"
+    elif s2 and s2 is not s0 and s2["title"] not in (s0["title"], s1["title"] if s1 else ""):
+        p3_detail = f"Sudut pandang dampak publik dilaporkan dalam \"{s2['title']}\" {c2}.{verify_tag}"
+    else:
+        p3_detail = (
+            f"Publik mencermati dampak lanjutan topik ini; pastikan memverifikasi pembaruan resmi dari {s2['media']} ({s2['date']}) {c2}.{verify_tag}"
+            if s2 else f"Publik mencermati dampak lanjutan topik ini — selalu rujuk sumber resmi sebelum menyebarkan.{verify_tag}"
+        )
+
+    hook = f"Sedang ramai dibahas: {clean_topic} — ini konteks dan faktanya berdasarkan laporan {c0}."
     points = [
-        f"Poin 1 — Fakta utama: {s0['title'] if s0 else clean_topic} {c0}.",
-        f"Poin 2 — Konteks lanjutan: {s1['title'] if s1 else 'Perkembangan topik masih berlanjut'} {c1}.",
-        f"Poin 3 — Dampak & sudut pandang: {s2['title'] if s2 else 'Simak rujukan media terpercaya'} {c2}.{verify_tag}",
+        f"Konteks Kejadian: {p1_detail}",
+        f"Fakta Utama dari Berita: {p2_detail}",
+        f"Dampak & Sorotan Publik: {p3_detail}",
     ]
-    cta = "Simpan postingan ini untuk referensi dan tulis pendapatmu di kolom komentar dengan tetap sopan."
+    cta = f"Simpan unggahan ini agar tidak ketinggalan pembaruan resmi. ({lite_note})"
+
+    slide2_body = p1_detail
+    slide3_body = (
+        f"Detail utama: {extra_sents[0][0]} {extra_sents[0][1]}"
+        if len(extra_sents) >= 1 else (
+            f"Laporan lanjutan menyoroti: \"{s1['title']}\" {c1}"
+            if (s1 and s0 and s1["title"] != s0["title"])
+            else f"Fakta inti yang perlu diketahui dari laporan {s1['media']} ({s1['date']}): fokus pada perkembangan {clean_topic} {c1}."
+            if s1 else f"Fokus utama pembahasan {clean_topic} {c1}."
+        )
+    )
+    slide4_body = (
+        f"Implikasi & sorotan: {extra_sents[1][0]} {extra_sents[1][1]}{verify_tag}"
+        if len(extra_sents) >= 2 else (
+            f"Perspektif tambahan: \"{s2['title']}\" {c2}{verify_tag}"
+            if (s2 and s0 and s2["title"] not in (s0["title"], s1["title"] if s1 else ""))
+            else f"Langkah bijak untuk audiens: pantau perkembangan lanjutan & cek tanggal rilis berita {c2}.{verify_tag}"
+        )
+    )
 
     carousel = [
-        {"slide": 1, "title": clean_topic, "body": f"Rangkuman isu terkini berdasarkan laporan {c0}."},
-        {"slide": 2, "title": "Apa yang Terjadi?", "body": f"{s0['title'] if s0 else clean_topic} {c0}."},
-        {"slide": 3, "title": "Perkembangan Terbaru", "body": f"{s1['title'] if s1 else 'Pembaruan informasi terkait topik ini'} {c1}."},
-        {"slide": 4, "title": "Hal yang Perlu Dicermati", "body": f"{s2['title'] if s2 else 'Pastikan selalu memeriksa tanggal rilis dan sumber resmi'} {c2}.{verify_tag}"},
-        {"slide": 5, "title": "Sumber & Diskusi", "body": "Selalu verifikasi berita sebelum membagikan ulang. Bagaimana tanggapanmu?"},
+        {"slide": 1, "title": clean_topic, "body": f"Rangkuman isu terkini mode lokal berdasarkan laporan {c0}."},
+        {"slide": 2, "title": "Konteks Kejadian", "body": slide2_body},
+        {"slide": 3, "title": "Fakta Utama Berita", "body": slide3_body},
+        {"slide": 4, "title": "Dampak & Sorotan Publik", "body": slide4_body},
+        {"slide": 5, "title": "Sumber & Verifikasi", "body": f"{lite_note} Selalu cantumkan sumber media & tanggal saat mengutip."},
     ]
 
     src_footer = "\n".join(f"- {s['media']} ({s['date']}): {s['title']}" for s in srcs) or "- Verifikasi sumber resmi sebelum publikasi."
@@ -460,9 +777,10 @@ def generate_ig_content(topic: str, category: str = "national", articles: list[d
     hashtags = [cat_tag, "#InfoTerkini", "#FaktaBerita", "#IndonesiaUpdate", "#KontenEdukasi"]
     caption = (
         f"{clean_topic}\n\n"
-        f"Ringkasan berbasis laporan media {c0}:\n"
-        f"1. {s0['title'] if s0 else clean_topic} {c0}\n"
-        f"2. {s1['title'] if s1 else 'Ikuti perkembangan resminya'} {c1}\n\n"
+        f"Konteks: {p1_detail}\n"
+        f"Fakta utama: {p2_detail}\n"
+        f"Sorotan publik: {p3_detail}\n\n"
+        f"Catatan: {lite_note}\n"
         f"Sumber rujukan:\n{src_footer}\n\n"
         + " ".join(hashtags)
     )
@@ -470,6 +788,7 @@ def generate_ig_content(topic: str, category: str = "national", articles: list[d
         "topic": clean_topic,
         "category": cat,
         "mode": "lite",
+        "note": lite_note,
         "reel_script": {"hook": hook, "points": points, "cta": cta},
         "carousel": carousel,
         "caption": caption,

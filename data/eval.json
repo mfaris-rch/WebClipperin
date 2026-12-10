@@ -1,7 +1,9 @@
 {
-  "generated_at": "2026-12-05 20:15:39",
+  "generated_at": "2026-12-10 01:02:13",
   "mode": "lite (4-factor heuristic)",
   "dataset": "dataset.json",
+  "dataset_type": "synthetic_fixture",
+  "dataset_note": "Fixture sintetis: transkrip dan sinyal audio/heatmap buatan untuk regression test logika find_clips (bukan video YouTube nyata).",
   "hit_criterion": "overlap >= 10.0s OR IoU >= 0.30 against Top-3 clips",
   "summary": {
     "total_videos": 10,

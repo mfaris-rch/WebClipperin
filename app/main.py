@@ -9,6 +9,7 @@ Mode operasi:
 import asyncio
 import base64
 import json
+import os
 import re
 import time
 import uuid
@@ -70,6 +71,7 @@ class RenderReq(BaseModel):
     subtitle_size: str = "M"
     subtitle_position: str = "bottom"
     subtitle_offset_ms: int | None = None
+    subtitle_offset_sec: float | None = None
     hashtags: list[str] = []
     # --- fitur pro ---
     smart_crop: bool | None = None      # None = ikut settings
@@ -89,7 +91,7 @@ class RenderReq(BaseModel):
 
 
 class SettingsReq(BaseModel):
-    patch: dict
+    patch: dict[str, object]
 
 
 class SearchShortsReq(BaseModel):
@@ -233,6 +235,10 @@ def friendly_error(e, prefix):
         return "YouTube membatasi request (terlalu sering). Tunggu 1-2 menit lalu coba lagi."
     if "private video" in low or "video unavailable" in low or "not available" in low:
         return "Video tidak tersedia / privat / sudah dihapus."
+    if "page needs to be reloaded" in low or "needs to be reloaded" in low or "this helps protect our community" in low:
+        return ("YouTube memblokir request sementara (pemeriksaan keamanan / bot-check). "
+                "Solusi: (1) buka menu Pengaturan → perbarui file cookies.txt YouTube Anda lalu Simpan; "
+                "atau (2) tunggu beberapa saat dan coba lagi, atau ganti jaringan internet Anda.")
     if "sign in to confirm" in low or "confirm you're not a bot" in low:
         return ("YouTube memblokir request ini (verifikasi bot) — cookies browser "
                 "otomatis sudah dicoba. Solusi: (1) pastikan kamu login YouTube di "
@@ -405,6 +411,8 @@ def do_analyze(jid, url):
                 pass  # fallback lite
 
         setp(jid, 90, "Menyimpan project...")
+        if source == "audio+heatmap" and svc.last_note:
+            info["transcript_note"] = svc.last_note
         pid = db.save_project(vid, url, info, clips, segments, source)
 
         jobs[jid].update(
@@ -414,6 +422,7 @@ def do_analyze(jid, url):
                 "project_id": pid,
                 "info": info,
                 "transcript_source": source,
+                "transcript_note": info.get("transcript_note", ""),
                 "ai_mode": ai_mode,
                 "ai_provider": ai_provider,
                 "clips": clips,
@@ -520,6 +529,26 @@ def do_analyze_upload(jid, vid, video_path: Path, title: str):
 
 # ---------- render ----------
 
+def _clip_default_title(clip: dict, video_title: str, start_sec: float, used_lower: set[str] | None = None) -> str:
+    """Bangun judul unik & bermakna untuk render klip; jangan pernah pakai 'Clip' generik."""
+    used = used_lower or set()
+    mm_ss = f"{max(0, int(round(start_sec))) // 60:02d}:{max(0, int(round(start_sec))) % 60:02d}"
+    cands = []
+    for t in (clip.get("titles") or []):
+        if t and str(t).strip():
+            cands.append(str(t).strip()[:60])
+    hook = analyzer.clean_title(clip.get("hook") or "", 58)
+    if hook and hook.lower() not in {"klip manual", "momen tak terduga ini"}:
+        cands.append(hook)
+    v_short = (video_title or "Video").strip()[:40]
+    cands.append(f"Momen {mm_ss} — {v_short}"[:64])
+
+    for c in cands:
+        if c.lower() not in used:
+            return c
+    return f"Momen {mm_ss} — {v_short}"[:64]
+
+
 def do_render(jid, req: RenderReq):
     try:
         settings = config.get_settings()
@@ -548,7 +577,7 @@ def do_render(jid, req: RenderReq):
         vid = proj["video_id"]
         if not (e - s >= 1.0 and s < (dur_total or e + 1)):
             return fail(jid, "Rentang waktu tidak valid (minimal 1 detik, Mulai harus lebih kecil dari Selesai).")
-        title = (req.title or "").strip() or (clip.get("titles") or ["Clip"])[0]
+        title = (req.title or "").strip() or _clip_default_title(clip, proj["title"], s)
         fmt = req.format if req.format in pipeline.FORMATS else "9:16"
         qual = req.video_quality or settings.get("video_quality") or "1080p"
         max_h = 1080 if str(qual) == "1080p" else 720
@@ -603,8 +632,13 @@ def do_render(jid, req: RenderReq):
             # Subtitle .ass disesuaikan terhadap segmen yang dipotong & digabung
             ass_path, srt_path = None, None
             if req.subtitle_enabled:
-                raw_off = req.subtitle_offset_ms if req.subtitle_offset_ms is not None else int(settings.get("subtitle_offset_ms") or 0)
-                offset_sec = max(-2000, min(2000, int(raw_off))) / 1000.0
+                if req.subtitle_offset_sec is not None:
+                    offset_sec = max(-2.0, min(2.0, float(req.subtitle_offset_sec)))
+                elif req.subtitle_offset_ms is not None:
+                    offset_sec = max(-2000, min(2000, int(req.subtitle_offset_ms))) / 1000.0
+                else:
+                    saved_off = int(settings.get("subtitle_offset_ms") or 0)
+                    offset_sec = (saved_off / 1000.0) if saved_off != 0 else -0.35
                 hcolor = req.highlight_color if req.highlight_color in subtitles.HIGHLIGHT_COLORS else "yellow"
                 preset = req.social_preset if req.social_preset in subtitles.SOCIAL_PRESETS else "shorts"
                 src_segs = proj["segments"] or pipeline.load_cached_captions(vid) or []
@@ -698,9 +732,15 @@ def do_render(jid, req: RenderReq):
             ass_path, srt_path = None, None
             if req.subtitle_enabled:
                 setp(jid, 32, "Menyiapkan audio & transkrip klip...")
-                raw_off = req.subtitle_offset_ms if req.subtitle_offset_ms is not None else int(settings.get("subtitle_offset_ms") or 0)
-                offset_sec = max(-2000, min(2000, int(raw_off))) / 1000.0
-                use_whisper = bool(settings.get("whisper_karaoke") or settings.get("whisper_fallback"))
+                if req.subtitle_offset_sec is not None:
+                    user_offset_sec = max(-2.0, min(2.0, float(req.subtitle_offset_sec)))
+                elif req.subtitle_offset_ms is not None:
+                    user_offset_sec = max(-2000, min(2000, int(req.subtitle_offset_ms))) / 1000.0
+                else:
+                    user_offset_sec = None
+                use_whisper = stt.WhisperProvider.available() or bool(
+                    settings.get("whisper_karaoke") or settings.get("whisper_fallback")
+                )
                 svc = stt.SpeechToTextService(whisper_enabled=use_whisper)
                 words = None
                 if svc.whisper_enabled:
@@ -715,6 +755,7 @@ def do_render(jid, req: RenderReq):
                 base = f"{vid}_{clip_tag}_{suffix}"
                 if words:
                     # word timestamps berasal langsung dari audio klip final (offset 0.00 dtk)
+                    offset_sec = user_offset_sec if user_offset_sec is not None else 0.0
                     ass_path = str(pipeline.DATA / f"{base}.ass")
                     subtitles.build(ass_path, style=req.subtitle_style,
                                     size=req.subtitle_size, position=req.subtitle_position,
@@ -723,6 +764,10 @@ def do_render(jid, req: RenderReq):
                     srt_path = str(pipeline.DATA / f"{base}.srt")
                     subtitles.build_srt(srt_path, words=words, clip_offset=0.0, offset_sec=offset_sec)
                 else:
+                    saved_off = int(settings.get("subtitle_offset_ms") or 0)
+                    offset_sec = user_offset_sec if user_offset_sec is not None else (
+                        (saved_off / 1000.0) if saved_off != 0 else -0.35
+                    )
                     src_segs = proj["segments"] or pipeline.load_cached_captions(vid) or []
                     fb_words = subtitles.segments_to_words_in_range(src_segs, s, e)
                     if fb_words:
@@ -809,6 +854,7 @@ class BatchRenderReq(BaseModel):
     subtitle_size: str = "M"
     subtitle_position: str = "bottom"
     subtitle_offset_ms: int | None = None
+    subtitle_offset_sec: float | None = None
     highlight_color: str = "blue"
     social_preset: str = "tiktok"
     smart_crop: bool | None = None
@@ -829,9 +875,15 @@ def do_render_top3(jid, project_id, req: BatchRenderReq):
         # pilih Top 3 berdasar skor tertinggi
         ranked = sorted(enumerate(clips), key=lambda x: (-int(x[1].get("score") or 0), x[0]))[:3]
         items = []
+        used_titles: set[str] = set()
         for rank, (cidx, c) in enumerate(ranked, 1):
             cnt = analyzer.lite_content(c, proj["title"])
-            title = (cnt.get("titles") or [f"Clip #{rank}"])[0]
+            c_with_titles = {**c, "titles": cnt.get("titles") or c.get("titles") or []}
+            title = _clip_default_title(c_with_titles, proj["title"], float(c["start"]), used_titles)
+            if title.lower() in used_titles:
+                mm_ss = f"{int(c['start']) // 60:02d}:{int(c['start']) % 60:02d}"
+                title = f"Momen #{rank} ({mm_ss}) — {(proj['title'] or 'Video')[:34]}"
+            used_titles.add(title.lower())
             items.append({
                 "rank": rank,
                 "clip_index": cidx,
@@ -1412,6 +1464,11 @@ async def api_album_audio(file: UploadFile = File(...)):
         raise HTTPException(400, f"Durasi lagu {int(round(dur/60))} menit — maksimal 15 menit per lagu.")
 
     title = Path(orig_name).stem.replace("_", " ").replace("-", " ").strip() or "Lagu"
+    meta_path = UPLOADS_DIR / f"{audio_id}.json"
+    meta_path.write_text(
+        json.dumps({"audio_id": audio_id, "title": title, "filename": orig_name, "duration": round(dur, 3)}, ensure_ascii=False),
+        encoding="utf-8",
+    )
     return {"audio_id": audio_id, "title": title, "duration": round(dur, 3)}
 
 
@@ -1474,6 +1531,27 @@ async def api_album_visual(file: UploadFile = File(...)):
     return {"file_id": file_id, "type": vtype, "duration": round(dur, 2), "filename": orig_name}
 
 
+def _resolve_audio_title(audio_id: str, req_title: str | None, p: Path, idx: int) -> str:
+    t = (req_title or "").strip()
+    if t and not t.startswith("aud_"):
+        return t
+    meta_path = UPLOADS_DIR / f"{re.sub(r'[^A-Za-z0-9_-]', '', audio_id)}.json"
+    if meta_path.exists():
+        try:
+            m = json.loads(meta_path.read_text(encoding="utf-8"))
+            mt = (m.get("title") or "").strip()
+            if mt:
+                return mt
+            fn = (m.get("filename") or "").strip()
+            if fn:
+                return Path(fn).stem.replace("_", " ").replace("-", " ").strip() or f"Lagu {idx}"
+        except Exception:
+            pass
+    if p.stem and not p.stem.startswith("aud_"):
+        return p.stem
+    return f"Lagu {idx}"
+
+
 def do_album(jid: str, req: AlbumReq):
     temp_yt_files: list[Path] = []
     try:
@@ -1493,7 +1571,8 @@ def do_album(jid: str, req: AlbumReq):
             if d > 900.5:
                 return fail(jid, f"Lagu #{idx} melebihi batas 15 menit.")
             total_dur += d
-            track_specs.append({"path": p, "title": (tr.title or "").strip() or p.stem})
+            resolved_title = _resolve_audio_title(tr.audio_id, tr.title, p, idx)
+            track_specs.append({"path": p, "title": resolved_title})
 
         if total_dur <= 0 or total_dur > 5400.5:
             return fail(jid, "Total durasi album harus antara 1 detik hingga 90 menit.")
@@ -1651,6 +1730,20 @@ def api_trending_post(req: TrendingReq):
         return trending.get_trending(country=req.country, category=req.category, refresh=req.refresh)
     except Exception as e:
         raise HTTPException(502, friendly_error(e, "Gagal memuat topik trending"))
+
+
+class PreviewStreamReq(BaseModel):
+    url: str
+
+
+@app.post("/api/trending/preview-stream")
+def api_trending_preview_stream(req: PreviewStreamReq):
+    try:
+        return trending.resolve_preview_stream(req.url)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, friendly_error(e, "Gagal memuat preview video"))
 
 
 @app.get("/api/trending/threads")
@@ -1944,6 +2037,7 @@ def api_project(pid: str):
         "project_type": proj.get("project_type") or "analysis",
         "info": proj["info"],
         "transcript_source": proj["transcript_source"],
+        "transcript_note": (proj["info"] or {}).get("transcript_note", "") if isinstance(proj.get("info"), dict) else "",
         "ai_mode": ai_mode,
         "ai_provider": config.ai_provider(),
         "clips": proj["clips"],
@@ -1951,10 +2045,57 @@ def api_project(pid: str):
     }
 
 
+def _safe_unlink_in_data(path: Path) -> int:
+    """Hapus file hanya jika berada di dalam pipeline.DATA (anti path-traversal). Return bytes freed."""
+    try:
+        data_root = pipeline.DATA.resolve()
+        rp = path.resolve()
+        if not str(rp).startswith(str(data_root) + os.sep) and rp != data_root:
+            return 0
+        if rp.is_file():
+            sz = rp.stat().st_size
+            rp.unlink(missing_ok=True)
+            return sz
+    except Exception:
+        pass
+    return 0
+
+
+def _extract_download_name(url_or_path: str | None) -> str:
+    s = (url_or_path or "").strip()
+    if "/api/download/" in s:
+        return Path(s.split("/api/download/", 1)[1].split("?", 1)[0]).name
+    return ""
+
+
 @app.delete("/api/projects/{pid}")
 def api_delete_project(pid: str):
-    db.delete_project(pid)
-    return {"ok": True}
+    info = db.delete_project(pid)
+    if not info:
+        raise HTTPException(404, "Project tidak ditemukan.")
+
+    deleted = 0
+    for rf in info.get("render_files") or []:
+        p = pipeline.DATA / Path(rf).name
+        if _safe_unlink_in_data(p):
+            deleted += 1
+        stem = p.stem
+        for sub_ext in (".srt", ".ass", "_tracklist.txt"):
+            if _safe_unlink_in_data(pipeline.DATA / f"{stem}{sub_ext}"):
+                deleted += 1
+
+    tname = _extract_download_name(info.get("thumbnail"))
+    if tname and not info.get("vid_still_used"):
+        if _safe_unlink_in_data(pipeline.DATA / tname):
+            deleted += 1
+
+    vid = info.get("video_id") or ""
+    if vid and not info.get("vid_still_used"):
+        for cand in pipeline.DATA.glob(f"{vid}*"):
+            if cand.is_file() and _safe_unlink_in_data(cand):
+                deleted += 1
+
+    return {"ok": True, "deleted_files": deleted}
 
 
 @app.get("/api/settings")
@@ -1966,9 +2107,16 @@ def api_settings():
 
 @app.post("/api/settings")
 def api_update_settings(req: SettingsReq):
-    allowed = set(config.DEFAULT_SETTINGS)
-    patch = {k: v for k, v in (req.patch or {}).items() if k in allowed}
-    return {"settings": config.save_settings(patch)}
+    try:
+        saved = dict(config.save_settings(req.patch))
+        saved["youtube_api_key"] = ""
+        return {
+            "settings": saved,
+            "youtube_api_configured": config.youtube_api_configured(),
+            "youtube_trend_source": "YouTube API v3 (Resmi)" if config.youtube_api_configured() else "Fallback yt-dlp",
+        }
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 class CookiesReq(BaseModel):
@@ -1997,18 +2145,39 @@ def api_delete_cookies():
     return {"ok": True}
 
 
+class CleanupReq(BaseModel):
+    confirm: bool = False
+
+
 @app.post("/api/cleanup")
-def api_cleanup():
+def api_cleanup(req: CleanupReq | None = None):
+    if not (req and req.confirm is True):
+        raise HTTPException(400, "Konfirmasi pembersihan diperlukan (kirim {\"confirm\": true}).")
+
+    active_vids, active_renders, active_thumbs = db.list_active_refs()
+    keep_names = {"clipku.db", "settings.json", "eval.json", "cookies.txt"}
+    for rf in active_renders:
+        bname = Path(rf).name
+        keep_names.add(bname)
+        stem = Path(bname).stem
+        keep_names.update({f"{stem}.srt", f"{stem}.ass", f"{stem}_tracklist.txt"})
+    for th in active_thumbs:
+        tname = _extract_download_name(th)
+        if tname:
+            keep_names.add(tname)
+
     freed, count = 0, 0
-    keep = {"clipku.db", "settings.json"}
     for p in pipeline.DATA.iterdir():
-        if p.is_file() and p.name not in keep and p.suffix != ".env":
-            try:
-                freed += p.stat().st_size
-                p.unlink()
-                count += 1
-            except Exception:
-                pass
+        if not p.is_file():
+            continue
+        if p.name in keep_names or p.suffix == ".env":
+            continue
+        if any(p.name.startswith(vid) for vid in active_vids if vid):
+            continue
+        sz = _safe_unlink_in_data(p)
+        if sz or not p.exists():
+            freed += sz
+            count += 1
     return {"deleted": count, "freed_mb": round(freed / 1024 / 1024, 1)}
 
 

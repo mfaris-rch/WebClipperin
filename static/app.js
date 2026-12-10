@@ -207,6 +207,17 @@ function pollJob(jid, barEl, msgEl, opts = {}) {
   });
 }
 
+function closeSidebar() {
+  const sb = $("app-sidebar");
+  const bd = $("sb-backdrop");
+  if (sb) sb.classList.remove("open");
+  if (bd) bd.classList.add("hidden");
+}
+
+function setActiveSidebar(activeId) {
+  document.querySelectorAll(".sb-item").forEach(b => b.classList.toggle("active", b.id === activeId));
+}
+
 function showView(name) {
   if (name !== "project") stopPreviewPlayer();
   if (name !== "editor") stopEditorPreview();
@@ -214,9 +225,11 @@ function showView(name) {
   document.body.classList.toggle("mode-editor", name === "editor");
   document.querySelectorAll(".view").forEach(v => v.classList.add("hidden"));
   $("view-" + name).classList.remove("hidden");
-  document.querySelectorAll(".navbtn").forEach(b => b.classList.remove("active"));
-  if (name === "settings") $("nav-settings").classList.add("active");
-  else if (name === "home") $("nav-dashboard").classList.add("active");
+  if (name === "settings") setActiveSidebar("nav-settings");
+  else if (name === "editor") setActiveSidebar("nav-editor");
+  else if (name === "project") setActiveSidebar("nav-projects");
+  else if (name === "home") setActiveSidebar("nav-dashboard");
+  closeSidebar();
   window.scrollTo(0, 0);
 }
 
@@ -227,8 +240,57 @@ function openModal(title, bodyHtml) {
 }
 $("modal-close").onclick = () => $("modal").classList.add("hidden");
 $("modal").onclick = e => { if (e.target.id === "modal") $("modal").classList.add("hidden"); };
-$("nav-home").onclick = () => goHome();
-$("nav-dashboard").onclick = () => goHome();
+
+if ($("btn-sidebar-toggle")) {
+  $("btn-sidebar-toggle").onclick = () => {
+    const sb = $("app-sidebar"), bd = $("sb-backdrop");
+    if (sb) sb.classList.toggle("open");
+    if (bd) bd.classList.toggle("hidden", !sb || !sb.classList.contains("open"));
+  };
+}
+if ($("btn-sidebar-close")) $("btn-sidebar-close").onclick = closeSidebar;
+if ($("sb-backdrop")) $("sb-backdrop").onclick = closeSidebar;
+
+$("nav-home").onclick = () => { goHome(); switchSourceTab("youtube"); };
+$("nav-dashboard").onclick = () => { goHome(); switchSourceTab("youtube"); };
+if ($("btn-sb-new")) {
+  $("btn-sb-new").onclick = () => {
+    goHome();
+    switchSourceTab("youtube");
+    setTimeout(() => { if ($("url")) $("url").focus(); }, 100);
+  };
+}
+if ($("nav-projects")) {
+  $("nav-projects").onclick = () => {
+    goHome();
+    setActiveSidebar("nav-projects");
+    setTimeout(() => {
+      const el = $("projects");
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 80);
+  };
+}
+if ($("nav-editor")) {
+  $("nav-editor").onclick = () => {
+    if (state.projectId && state.clips && state.clips.length) {
+      openEditor(state.clipIndex >= 0 ? state.clipIndex : 0);
+    } else {
+      goHome();
+      setActiveSidebar("nav-projects");
+      const el = $("projects");
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+}
+if ($("nav-compilation")) {
+  $("nav-compilation").onclick = () => { goHome(); switchSourceTab("compilation"); setActiveSidebar("nav-compilation"); };
+}
+if ($("nav-album")) {
+  $("nav-album").onclick = () => { goHome(); switchSourceTab("album"); setActiveSidebar("nav-album"); };
+}
+if ($("nav-trending")) {
+  $("nav-trending").onclick = () => { goHome(); switchSourceTab("trending"); setActiveSidebar("nav-trending"); };
+}
 $("nav-settings").onclick = () => { showView("settings"); loadSettings(); };
 
 async function goHome() {
@@ -236,10 +298,12 @@ async function goHome() {
   loadProjects();
   try {
     const s = await api("GET", "/api/settings");
-    const mode = s.ai_mode_effective === "full" ? "Full AI (" + (s.ai_provider || "gemini") + ")" : "Lite";
+    const isFull = s.ai_mode_effective === "full";
+    const mode = isFull ? "Full AI (" + (s.ai_provider || "gemini") + ")" : "Lite";
     $("ai-mode-note").textContent = "Mode: " + mode +
       (s.ai_configured ? " — AI API terhubung" : " — tanpa API key, tetap bisa dipakai.");
-    if (s.version) $("app-ver").textContent = "v" + s.version + " Portfolio";
+    if ($("sb-engine-mode")) $("sb-engine-mode").textContent = isFull ? "Gemini AI" : "Lite Mode";
+    if (s.version && $("app-ver")) $("app-ver").textContent = "v" + s.version;
   } catch { /* abaikan */ }
   try {
     const ev = await api("GET", "/api/eval");
@@ -250,6 +314,7 @@ async function goHome() {
         esc(ev.summary.top3_hits) + "/" + esc(ev.summary.total_queries) + " momen · " +
         esc(ev.summary.total_videos) + " video)";
       pill.classList.remove("hidden");
+      if ($("sb-eval-stat")) $("sb-eval-stat").textContent = "Top-3 Hit " + ev.summary.top3_hit_rate_pct + "%";
     }
   } catch { /* abaikan */ }
 }
@@ -462,11 +527,14 @@ async function loadProjects() {
       const isComp = p.project_type === "compilation" || p.transcript_source === "compilation";
       const isAlb = p.project_type === "album" || p.transcript_source === "album";
       const isFact = p.project_type === "fact_video" || p.transcript_source === "fact_video";
+      const typeLbl = isComp ? "Kompilasi" : (isAlb ? "Album" : (isFact ? "Video Fakta" : "Clip"));
+      const typeCls = isComp ? "t-comp" : (isAlb ? "t-alb" : (isFact ? "t-fact" : "t-clip"));
       const metaLbl = isComp ? "Kompilasi · " + date : (isAlb ? "Album · " + date : (isFact ? "Video Fakta · " + date : p.n_clips + " clip · " + date));
-      const openLbl = (isComp || isAlb || isFact) ? ico("film", "ico ico-sm") + " Lihat Hasil" : ico("scissors", "ico ico-sm") + " Buka Workspace";
+      const openLbl = (isComp || isAlb || isFact) ? ico("film", "ico ico-sm") + " Lihat Hasil" : ico("scissors", "ico ico-sm") + " Buka di Studio";
       el.innerHTML =
         '<div class="asset-thumb">' +
           thumbInner +
+          '<span class="asset-type-badge ' + typeCls + '">' + typeLbl + "</span>" +
           '<span class="asset-dur">' + fmt(p.duration) + "</span>" +
         "</div>" +
         '<div class="asset-body">' +
@@ -525,12 +593,17 @@ async function openProject(pid, preloaded) {
   hide($("top3-error"));
 
   const info = state.info;
+  const tNote = data.transcript_note || (info && info.transcript_note) || "";
   $("project-info").innerHTML =
     '<div class="t">' + esc(info.title || "Video") + "</div>" +
     '<div class="muted small">' + esc(info.uploader || "") +
     (dur > 0 ? " · " + fmt(dur) : "") +
     " · transkrip: " + esc(data.transcript_source || "-") +
-    " · mode: " + esc(data.ai_mode || "lite") + "</div>";
+    " · mode: " + esc(data.ai_mode || "lite") + "</div>" +
+    (data.transcript_source === "audio+heatmap"
+      ? '<div class="muted small" style="color:#FCD34D;margin-top:3px">' +
+        esc(tNote || "Transkrip kosong (audio+heatmap) — subtitle karaoke tidak tersedia tanpa caption/Whisper.") + "</div>"
+      : "");
 
   $("clip-count").textContent = state.clips.length + " potongan menarik ditemukan (urut skor tertinggi):";
   initPreviewAndTrimmer(data);
@@ -1331,9 +1404,182 @@ const nle = {
   videoSegments: [], // { id, sourceStart, sourceEnd, timelineStart, timelineEnd, label }
   textLayers: [],
   overlays: [],
+  transcriptLines: [], // { id, start, end, text }
   _nextId: 1,
 };
+const nleHistory = { undo: [], redo: [] };
 let _edRafId = null;
+
+function pushNleUndo() {
+  try {
+    const snap = JSON.stringify({
+      videoSegments: nle.videoSegments,
+      textLayers: nle.textLayers,
+      overlays: nle.overlays,
+      transcriptLines: nle.transcriptLines,
+    });
+    nleHistory.undo.push(snap);
+    if (nleHistory.undo.length > 25) nleHistory.undo.shift();
+    nleHistory.redo = [];
+  } catch {}
+}
+
+function applyNleSnapshot(snapStr) {
+  try {
+    const snap = JSON.parse(snapStr);
+    nle.videoSegments = snap.videoSegments || [];
+    nle.textLayers = snap.textLayers || [];
+    nle.overlays = snap.overlays || [];
+    nle.transcriptLines = snap.transcriptLines || [];
+    recalcVideoTimeline();
+    renderEditorTranscript();
+    renderNLETimeline();
+    syncInspectorSelection();
+    buildEditorTimelineState();
+  } catch {}
+}
+
+function doNleUndo() {
+  if (!nleHistory.undo.length) return;
+  const cur = JSON.stringify({
+    videoSegments: nle.videoSegments,
+    textLayers: nle.textLayers,
+    overlays: nle.overlays,
+    transcriptLines: nle.transcriptLines,
+  });
+  nleHistory.redo.push(cur);
+  applyNleSnapshot(nleHistory.undo.pop());
+}
+
+function doNleRedo() {
+  if (!nleHistory.redo.length) return;
+  const cur = JSON.stringify({
+    videoSegments: nle.videoSegments,
+    textLayers: nle.textLayers,
+    overlays: nle.overlays,
+    transcriptLines: nle.transcriptLines,
+  });
+  nleHistory.undo.push(cur);
+  applyNleSnapshot(nleHistory.redo.pop());
+}
+
+function initEditorTranscript(clipText, totalDur) {
+  const clean = stripEmoji(clipText || "").trim();
+  const dur = Math.max(4, Number(totalDur) || 30);
+  const words = clean ? clean.split(/\s+/).filter(Boolean) : [];
+  const chunks = [];
+  if (words.length) {
+    const chunkSize = Math.max(4, Math.min(7, Math.ceil(words.length / Math.max(3, Math.min(8, Math.round(dur / 5))))));
+    for (let i = 0; i < words.length; i += chunkSize) {
+      chunks.push(words.slice(i, i + chunkSize).join(" "));
+    }
+  } else {
+    chunks.push("Momen pembuka yang menarik perhatian");
+    chunks.push("Poin inti dari pembicaraan utama");
+    chunks.push("Kesimpulan penting yang mudah diingat");
+  }
+  const step = dur / chunks.length;
+  nle.transcriptLines = chunks.map((txt, idx) => ({
+    id: nleId("tr"),
+    start: Number((idx * step).toFixed(2)),
+    end: Number(Math.min(dur, (idx + 1) * step).toFixed(2)),
+    text: txt,
+  }));
+  renderEditorTranscript();
+}
+
+function renderEditorTranscript() {
+  const list = $("ed-transcript-list");
+  if (!list) return;
+  list.innerHTML = "";
+  const curT = nle.playheadTl || 0;
+  nle.transcriptLines.forEach((ln, idx) => {
+    const isAct = curT >= ln.start && (curT < ln.end || idx === nle.transcriptLines.length - 1);
+    const row = document.createElement("div");
+    row.className = "ed-tr-row" + (isAct ? " active" : "");
+    row.dataset.trId = ln.id;
+    row.innerHTML =
+      '<span class="ed-tr-time">' + fmt(ln.start) + "</span>" +
+      '<input type="text" class="ed-tr-text" value="' + esc(ln.text) + '">';
+    row.onclick = e => {
+      if (e.target.tagName !== "INPUT") seekEditorPlayer(ln.start, false);
+    };
+    const inp = row.querySelector("input");
+    inp.onfocus = () => seekEditorPlayer(ln.start, false);
+    inp.oninput = () => {
+      ln.text = inp.value;
+      state.ed.clipText = nle.transcriptLines.map(x => x.text).join(" ");
+      renderEditorLivePreview();
+      renderNLETimeline();
+    };
+    list.appendChild(row);
+  });
+}
+
+function syncActiveTranscriptUI(tlSec) {
+  if (!nle.transcriptLines.length) return;
+  let activeLine = null;
+  nle.transcriptLines.forEach((ln, idx) => {
+    const isAct = tlSec >= ln.start && (tlSec < ln.end || idx === nle.transcriptLines.length - 1);
+    if (isAct && !activeLine) activeLine = ln;
+    const row = document.querySelector('#ed-transcript-list .ed-tr-row[data-tr-id="' + ln.id + '"]');
+    if (row) row.classList.toggle("active", isAct);
+    const capBlock = document.querySelector('#nle-track-text .nle-clip[data-cap-id="' + ln.id + '"]');
+    if (capBlock) capBlock.classList.toggle("cap-active", isAct);
+  });
+  if (activeLine && activeLine.text !== state.ed.activeSubText) {
+    state.ed.activeSubText = activeLine.text;
+    renderEditorLivePreview();
+  }
+}
+
+function renderEditorSmartClips() {
+  const box = $("ed-smart-clips");
+  const cnt = $("ed-clips-count");
+  if (!box) return;
+  const list = state.clips || [];
+  if (cnt) cnt.textContent = list.length + " highlights";
+  box.innerHTML = "";
+  const thumb = thumbUrl(state.info);
+  if (!list.length) {
+    box.innerHTML = '<p class="muted sm">Belum ada klip AI. Gunakan tab Klip Manual.</p>';
+    return;
+  }
+  list.forEach((c, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ed-sclip-card" + (state.clipIndex === idx ? " active" : "");
+    const title = (c.titles && c.titles[0]) || stripEmoji(c.hook || "") || ("Clip #" + (idx + 1));
+    const durS = Math.max(1, Math.round(c.duration || (c.end - c.start) || 0));
+    const thumbHtml = thumb ? '<img src="' + esc(thumb) + '" alt="" loading="lazy">' : "";
+    btn.innerHTML =
+      '<div class="ed-sclip-thumb">' + thumbHtml + "</div>" +
+      '<div class="ed-sclip-body">' +
+        '<div class="ed-sclip-top"><span>' + fmt(c.start) + " - " + fmt(c.end) + "</span><span>" + durS + "s</span></div>" +
+        '<div class="ed-sclip-title">' + esc(title) + "</div>" +
+        '<div class="ed-sclip-meta">' +
+          '<span class="ed-sclip-score">Viral Score ' + (Number(c.score) || 0) + "%</span>" +
+          (c.category ? '<span class="ed-sclip-tag">' + esc(c.category) + "</span>" : "") +
+        "</div>" +
+      "</div>";
+    btn.onclick = () => openEditor(idx);
+    box.appendChild(btn);
+  });
+}
+
+function updateStudioHeaderMeta() {
+  const fmtVal = state.opts.format || "9:16";
+  const resMap = { "9:16": "1080x1920", "1:1": "1080x1080", "16:9": "1920x1080" };
+  if ($("btn-render-lbl")) $("btn-render-lbl").textContent = "Export Clip (" + (resMap[fmtVal] || "1080x1920") + ")";
+  document.querySelectorAll("#ed-ratio-cards .ratio-card, #ed-ratio-cards .fr-box").forEach(b => {
+    const match = b.dataset.v === fmtVal;
+    b.classList.toggle("selected", match);
+    b.classList.toggle("active", match);
+  });
+  if ($("chk-podcast-dualcam")) {
+    $("chk-podcast-dualcam").checked = state.opts.layout === "podcast";
+  }
+}
 
 function nleId(pref) { return pref + "_" + (nle._nextId++); }
 
@@ -1498,9 +1744,10 @@ function updateEditorPlayheadUI(tlSec) {
   if (ph) {
     const pct = nle.totalDur > 0 ? (safeTl / nle.totalDur) * 100 : 0;
     ph.style.left = Math.max(0, Math.min(100, pct)) + "%";
-    const tip = ph.querySelector(".ph-tip");
-    if (tip) tip.textContent = fmtTC(safeTl);
+    const badge = $("nle-ph-badge") || ph.querySelector(".ph-tip");
+    if (badge) badge.textContent = fmt(safeTl);
   }
+  syncActiveTranscriptUI(safeTl);
   renderNLECanvasOverlays();
 }
 
@@ -1511,7 +1758,7 @@ function startEditorPlayheadLoop() {
 
   function tick() {
     const playing = isEditorActuallyPlaying();
-    updateEditorPlayBtn(playing);
+    updateEditorPlayBtn(playing || state.ed.playing);
     if (!state.ed.draggingPlayhead) {
       const rawSrc = getEditorPlayTime();
       if (playing && nle.videoSegments.length) {
@@ -1600,19 +1847,22 @@ function renderEditorLivePreview() {
       const sz = state.opts.size || "M";
       const pos = state.opts.pos || "bottom";
       const preset = state.opts.preset || "tiktok";
-      const hc = state.opts.hcolor || "blue";
-      const hex = PREVIEW_HEX[hc] || "#0066ff";
-      const txtHex = LIGHT_HL.has(hc) ? "#111111" : "#ffffff";
+      const hc = state.opts.hcolor || "yellow";
+      const hex = PREVIEW_HEX[hc] || "#F59E0B";
+      const txtHex = LIGHT_HL.has(hc) ? "#0B0E14" : "#ffffff";
 
       subEl.className = "ed-sub-preview pos-" + pos + " size-" + sz + " st-" + st + " preset-" + preset;
       subEl.style.setProperty("--hl", hex);
       subEl.style.setProperty("--hl-txt", txtHex);
+      if (state.opts.subFont) subEl.style.fontFamily = '"' + state.opts.subFont + '", sans-serif';
+      else subEl.style.fontFamily = "";
 
-      const sampleRaw = stripEmoji(state.ed.clipText || "Juga kan gitu-gitu.").split(/\s+/).filter(Boolean).slice(0, 3);
-      const words = sampleRaw.length >= 2 ? sampleRaw : ["JUGA", "KAN", "GITU-GITU."];
-      const w0 = esc(words[0] || "RAHASIA");
-      const w1 = esc(words[1] || "MOMEN");
-      const w2 = esc(words[2] || "VIRAL.");
+      const activeLineTxt = state.ed.activeSubText || state.ed.clipText || "Kunci Utama Adalah Konsistensi";
+      const sampleRaw = stripEmoji(activeLineTxt).split(/\s+/).filter(Boolean).slice(0, 4);
+      const words = sampleRaw.length >= 2 ? sampleRaw : ["KUNCI", "UTAMA", "KONSISTENSI"];
+      const w0 = esc(words[0] || "KUNCI");
+      const w1 = esc(words[1] || "UTAMA");
+      const w2 = esc(words[2] || "KONSISTENSI");
 
       if (st === "mega_impact") {
         const up = [w0, w1, w2].map(w => w.toUpperCase());
@@ -1637,9 +1887,11 @@ function renderEditorLivePreview() {
 
   // Live Watermark Preview
   if (wmEl) {
-    const wmText = ($("in-wmtext") ? $("in-wmtext").value : "").trim();
-    wmEl.classList.toggle("hidden", !wmText);
-    if (wmText) {
+    const wmToggleOn = $("chk-ed-wm") ? $("chk-ed-wm").checked : true;
+    const wmText = ($("in-wmtext") ? $("in-wmtext").value : "").trim() || (wmToggleOn && $("chk-ed-wm") && $("chk-ed-wm").checked ? "@ClipKuAI" : "");
+    const showWm = wmToggleOn && !!wmText;
+    wmEl.classList.toggle("hidden", !showWm);
+    if (showWm) {
       wmEl.textContent = wmText;
       wmEl.className = "ed-wm-preview " + (state.opts.wmpos || "top-right");
     }
@@ -1754,15 +2006,36 @@ function renderNLETimeline() {
     return el;
   };
 
-  // Track 3: Text Layers
+  // Track 3: Captions (Transcript segments + Custom Text Layers)
   tText.innerHTML = "";
+  nle.transcriptLines.forEach(ln => {
+    const capEl = document.createElement("div");
+    const isAct = nle.playheadTl >= ln.start && nle.playheadTl < ln.end;
+    capEl.className = "nle-clip txt" + (isAct ? " cap-active" : "");
+    capEl.dataset.capId = ln.id;
+    capEl.style.left = ((ln.start / total) * 100) + "%";
+    capEl.style.width = Math.max(2, ((ln.end - ln.start) / total) * 100) + "%";
+    capEl.innerHTML = '<span class="nle-clip-lbl">' + esc(ln.text) + "</span>";
+    capEl.onclick = () => seekEditorPlayer(ln.start, false);
+    tText.appendChild(capEl);
+  });
   nle.textLayers.forEach(tl => {
     tText.appendChild(makeTrackBlock("text", "txt", tl.id, tl.start, tl.end, tl.text || "Teks", (ns, ne) => {
       tl.start = ns; tl.end = ne;
     }));
   });
 
-  // Track 2: Overlays
+  // Track 2: Cyan-Teal Audio Waveform + Overlays
+  const wf = $("nle-waveform");
+  if (wf) {
+    const barCount = Math.min(180, Math.max(64, Math.round((nle.zoomPct / 100) * 90)));
+    let wfHtml = "";
+    for (let i = 0; i < barCount; i++) {
+      const h = 22 + Math.round((Math.abs(Math.sin(i * 0.55) * Math.cos(i * 0.23)) * 72));
+      wfHtml += '<span class="wf-bar" style="height:' + h + '%"></span>';
+    }
+    wf.innerHTML = wfHtml;
+  }
   tOv.innerHTML = "";
   nle.overlays.forEach(ov => {
     tOv.appendChild(makeTrackBlock("overlay", "ov", ov.id, ov.start, ov.end, ov.name || "Overlay", (ns, ne) => {
@@ -1770,11 +2043,12 @@ function renderNLETimeline() {
     }));
   });
 
-  // Track 1: Main Video Segments
+  // Track 1: Main Video Segments with Filmstrip Thumbnail
   tVid.innerHTML = "";
+  const thumb = thumbUrl(state.info);
   nle.videoSegments.forEach(seg => {
-    const lbl = seg.label + " (" + fmtTC(seg.timelineEnd - seg.timelineStart) + ")";
-    tVid.appendChild(makeTrackBlock("video", "vid", seg.id, seg.timelineStart, seg.timelineEnd, lbl, (ns, ne, mode) => {
+    const lbl = "Selected Clip (" + fmt(seg.sourceStart) + " - " + fmt(seg.sourceEnd) + ")";
+    const blk = makeTrackBlock("video", "vid", seg.id, seg.timelineStart, seg.timelineEnd, lbl, (ns, ne, mode) => {
       if (mode === "left") {
         const diff = ns - seg.timelineStart;
         seg.sourceStart = Math.max(0, seg.sourceStart + diff);
@@ -1785,7 +2059,9 @@ function renderNLETimeline() {
         seg.sourceEnd = Math.min(maxSrc, Math.max(seg.sourceStart + 0.2, seg.sourceEnd + diff));
         recalcVideoTimeline();
       }
-    }));
+    });
+    if (thumb) blk.style.backgroundImage = 'url("' + thumb + '")';
+    tVid.appendChild(blk);
   });
 
   updateEditorPlayheadUI(nle.playheadTl);
@@ -1826,12 +2102,24 @@ function initNLEInteractions() {
   if (stage) {
     stage.addEventListener("pointerdown", ev => {
       if (ev.target === stage) {
-        nle.selected = null;
-        renderNLETimeline();
-        syncInspectorSelection();
+        if (nle.selected) {
+          nle.selected = null;
+          renderNLETimeline();
+          syncInspectorSelection();
+        }
+        if ($("btn-ed-play")) $("btn-ed-play").click();
       }
     });
   }
+
+  document.addEventListener("keydown", ev => {
+    if (ev.code !== "Space") return;
+    if (!document.body.classList.contains("mode-editor")) return;
+    const tag = (ev.target && ev.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (ev.target && ev.target.isContentEditable)) return;
+    ev.preventDefault();
+    if ($("btn-ed-play")) $("btn-ed-play").click();
+  });
 }
 initNLEInteractions();
 
@@ -2027,7 +2315,7 @@ async function initEditorPreview(startSec) {
 }
 
 $("btn-ed-play").onclick = () => {
-  if (isEditorActuallyPlaying()) {
+  if (state.ed.playing || isEditorActuallyPlaying()) {
     state.ed.playing = false;
     if (state.trim.isLocal) {
       const v = $("ed-preview-video");
@@ -2050,6 +2338,7 @@ $("btn-ed-prev-frame").onclick = () => seekEditorPlayer(nle.playheadTl - (1 / 30
 $("btn-ed-next-frame").onclick = () => seekEditorPlayer(nle.playheadTl + (1 / 30), false);
 
 $("btn-ed-split").onclick = () => {
+  pushNleUndo();
   const t = nle.playheadTl;
   if (nle.selected && nle.selected.track === "text") {
     const idx = nle.textLayers.findIndex(x => x.id === nle.selected.id);
@@ -2077,6 +2366,7 @@ $("btn-ed-split").onclick = () => {
 $("btn-ed-del-seg").onclick = () => {
   const sel = nle.selected;
   if (!sel) return;
+  pushNleUndo();
   if (sel.track === "text") {
     nle.textLayers = nle.textLayers.filter(x => x.id !== sel.id);
     nle.selected = null;
@@ -2292,11 +2582,13 @@ if ($("in-wmtext")) $("in-wmtext").addEventListener("input", renderEditorLivePre
 
 function pillGroup(id, key) {
   const box = $(id);
+  if (!box) return;
   box.querySelectorAll(".pill").forEach(b => {
     b.classList.toggle("selected", b.dataset.v === state.opts[key]);
     b.onclick = () => {
       state.opts[key] = b.dataset.v;
       box.querySelectorAll(".pill").forEach(x => x.classList.toggle("selected", x === b));
+      updateStudioHeaderMeta();
       renderEditorLivePreview();
       buildEditorTimelineState();
     };
@@ -2313,6 +2605,7 @@ function syncPills() {
   pillGroup("size-pills", "size");
   pillGroup("pos-pills", "pos");
   pillGroup("preset-pills", "preset");
+  updateStudioHeaderMeta();
   document.querySelectorAll("#color-swatches .sw").forEach(b => {
     b.classList.toggle("selected", b.dataset.v === state.opts.hcolor);
     b.onclick = () => {
@@ -2323,6 +2616,103 @@ function syncPills() {
       buildEditorTimelineState();
     };
   });
+}
+
+// 4-Zone Studio extra controls
+if ($("btn-ed-undo")) $("btn-ed-undo").onclick = doNleUndo;
+if ($("btn-ed-redo")) $("btn-ed-redo").onclick = doNleRedo;
+if ($("btn-tl-undo")) $("btn-tl-undo").onclick = doNleUndo;
+if ($("btn-tl-redo")) $("btn-tl-redo").onclick = doNleRedo;
+if ($("btn-ed-save")) {
+  $("btn-ed-save").onclick = () => {
+    try {
+      const stObj = buildEditorTimelineState();
+      localStorage.setItem("clipku_nle_" + (state.projectId || "draft"), JSON.stringify(stObj));
+    } catch {}
+    const btn = $("btn-ed-save");
+    const prev = btn.innerHTML;
+    btn.innerHTML = ico("check", "ico ico-sm") + " Tersimpan";
+    setTimeout(() => { btn.innerHTML = prev; }, 1400);
+  };
+}
+
+document.querySelectorAll("#ed-left-tabs .sp-tab").forEach(btn => {
+  btn.onclick = () => {
+    const mode = btn.dataset.ltab;
+    document.querySelectorAll("#ed-left-tabs .sp-tab").forEach(x => x.classList.toggle("active", x === btn));
+    if ($("ed-left-clips-pane")) $("ed-left-clips-pane").classList.toggle("hidden", mode !== "clips");
+    if ($("ed-left-manual-pane")) $("ed-left-manual-pane").classList.toggle("hidden", mode !== "manual");
+  };
+});
+
+document.querySelectorAll("#ed-ratio-cards .ratio-card, #ed-ratio-cards .fr-box").forEach(btn => {
+  btn.onclick = () => {
+    state.opts.format = btn.dataset.v;
+    document.querySelectorAll("#format-pills .pill").forEach(p => p.classList.toggle("selected", p.dataset.v === state.opts.format));
+    updateStudioHeaderMeta();
+    renderEditorLivePreview();
+    buildEditorTimelineState();
+  };
+});
+
+if ($("chk-podcast-dualcam")) {
+  $("chk-podcast-dualcam").onchange = () => {
+    state.opts.layout = $("chk-podcast-dualcam").checked ? "podcast" : "";
+    document.querySelectorAll("#layout-pills .pill").forEach(p => p.classList.toggle("selected", p.dataset.v === state.opts.layout));
+    renderEditorLivePreview();
+    buildEditorTimelineState();
+  };
+}
+
+if ($("ed-vol-slider")) {
+  $("ed-vol-slider").oninput = () => {
+    const v = Math.max(0, Math.min(100, parseInt($("ed-vol-slider").value || "100", 10)));
+    const vid = $("ed-preview-video");
+    if (vid) vid.volume = v / 100;
+    if (_edYtPlayer && _edYtReady && typeof _edYtPlayer.setVolume === "function") {
+      try { _edYtPlayer.setVolume(v); } catch {}
+    }
+  };
+}
+
+if ($("ed-preview-zoom")) {
+  $("ed-preview-zoom").onchange = () => {
+    const z = parseFloat($("ed-preview-zoom").value || "1");
+    const st = $("ed-stage");
+    if (st) st.style.transform = z === 1 ? "" : ("scale(" + z + ")");
+  };
+}
+
+if ($("btn-ed-fullscreen")) {
+  $("btn-ed-fullscreen").onclick = () => {
+    const el = $("ed-preview-wrap");
+    if (!el) return;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+  };
+}
+
+if ($("btn-add-sub-row")) {
+  $("btn-add-sub-row").onclick = () => {
+    pushNleUndo();
+    const st = Number(Math.max(0, Math.min(nle.totalDur - 0.5, nle.playheadTl)).toFixed(2));
+    const en = Number(Math.min(nle.totalDur, st + 3.0).toFixed(2));
+    nle.transcriptLines.push({ id: nleId("tr"), start: st, end: en, text: "Baris subtitle baru..." });
+    nle.transcriptLines.sort((a, b) => a.start - b.start);
+    renderEditorTranscript();
+    renderNLETimeline();
+  };
+}
+
+if ($("sub-font-select")) {
+  $("sub-font-select").onchange = () => {
+    state.opts.subFont = $("sub-font-select").value;
+    renderEditorLivePreview();
+  };
+}
+
+if ($("chk-ed-wm")) {
+  $("chk-ed-wm").onchange = () => renderEditorLivePreview();
 }
 
 async function openEditor(i, manualClip = null) {
@@ -2342,8 +2732,20 @@ async function openEditor(i, manualClip = null) {
     '<b class="h-ico">' + label + '</b> <span class="muted">· ' + fmt(c.start) + " → " + fmt(c.end) +
     " (" + fmtDur(c.duration) + ")" + scoreTxt + "</span>" +
     '<div class="hook">"' + esc(stripEmoji(c.hook)) + '"</div>';
+  if ($("ed-breadcrumb")) {
+    const pTitle = (state.info && state.info.title) ? state.info.title : "Project Aktif";
+    const cLabel = i === -1 ? "Klip Manual" : ("Clip #" + (i + 1) + (c.titles && c.titles[0] ? (" — " + c.titles[0]) : ""));
+    $("ed-breadcrumb").innerHTML = '<span class="bc-dim">' + esc(pTitle) + '</span> <span class="bc-dim">&rsaquo;</span> ' + esc(cLabel);
+  }
   $("in-start").value = c.start;
   $("in-end").value = c.end;
+  try {
+    const defWm = localStorage.getItem("clipku_default_wm") || "";
+    if (defWm && $("in-wmtext") && !$("in-wmtext").value.trim()) {
+      $("in-wmtext").value = defWm;
+      if ($("chk-ed-wm")) $("chk-ed-wm").checked = true;
+    }
+  } catch {}
   nle.zoomPct = 100;
   if ($("ed-zoom-slider")) $("ed-zoom-slider").value = "100";
   nle.ripple = true;
@@ -2351,6 +2753,8 @@ async function openEditor(i, manualClip = null) {
   nle.selected = null;
   nle.textLayers = [];
   nle.overlays = [];
+  nleHistory.undo = [];
+  nleHistory.redo = [];
   nle.videoSegments = [{
     id: nleId("vid"),
     sourceStart: Number(c.start),
@@ -2361,6 +2765,8 @@ async function openEditor(i, manualClip = null) {
   }];
   nle.playheadTl = 0;
   recalcVideoTimeline();
+  initEditorTranscript(state.ed.clipText, nle.totalDur);
+  renderEditorSmartClips();
   syncInspectorSelection();
   initEditorPreview(c.start);
   renderEditorTrimmer();
@@ -2375,10 +2781,12 @@ async function openEditor(i, manualClip = null) {
     state.opts.preset = st.social_preset || "tiktok";
     state.opts.hcolor = st.highlight_color || "blue";
     $("sub-enabled").checked = st.subtitle_enabled !== false;
-    const offMs = Number(st.subtitle_offset_ms || 0);
+    const savedOffMs = Number(st.subtitle_offset_ms || 0);
+    const offMs = savedOffMs !== 0 ? savedOffMs : (s.whisper_available ? 0 : -350);
     if ($("ed-sub-offset")) {
       $("ed-sub-offset").value = String(offMs);
-      $("ed-sub-offset-val").textContent = (offMs > 0 ? "+" : "") + offMs + " ms";
+      const secVal = (offMs / 1000).toFixed(2);
+      $("ed-sub-offset-val").textContent = (offMs > 0 ? "+" : "") + secVal + " dtk";
     }
     $("pro-smart").checked = !!st.smart_crop;
     $("pro-silence").checked = !!st.silence_cut;
@@ -2433,7 +2841,8 @@ function toggleSubOpts() {
 if ($("ed-sub-offset")) {
   $("ed-sub-offset").oninput = () => {
     const v = parseInt($("ed-sub-offset").value || "0", 10);
-    $("ed-sub-offset-val").textContent = (v > 0 ? "+" : "") + v + " ms";
+    const secVal = (v / 1000).toFixed(2);
+    $("ed-sub-offset-val").textContent = (v > 0 ? "+" : "") + secVal + " dtk";
   };
 }
 
@@ -2572,13 +2981,19 @@ function showResult(res) {
       tWrap.classList.remove("hidden");
       tBox.innerHTML = "";
       titles.forEach((t, ti) => {
-        const d = document.createElement("div");
+        const d = document.createElement("label");
         const isRec = ti === (c.recommended || 0);
-        d.className = "title-opt" + (t === res.title || (!res.title && isRec) ? " selected" : "");
-        d.innerHTML = esc(t) + (isRec ? '<span class="rec-badge">Recommended</span>' : "");
+        const isChecked = t === res.title || (!res.title && isRec);
+        d.className = "title-opt" + (isChecked ? " selected" : "");
+        d.innerHTML =
+          '<input type="radio" name="res-title-radio"' + (isChecked ? " checked" : "") + ">" +
+          '<span class="title-opt-txt">' + esc(t) + "</span>" +
+          (isRec ? '<span class="rec-badge">Recommended</span>' : "");
         d.onclick = () => {
           tBox.querySelectorAll(".title-opt").forEach(x => x.classList.remove("selected"));
           d.classList.add("selected");
+          const rd = d.querySelector("input");
+          if (rd) rd.checked = true;
           $("res-title").value = t;
         };
         tBox.appendChild(d);
@@ -2606,6 +3021,28 @@ document.querySelectorAll("[data-copy]").forEach(b => {
 $("btn-again").onclick = () => openProject(state.projectId, null);
 $("btn-home-2").onclick = goHome;
 
+async function triggerQuickShare(platformName, url) {
+  const txt = [
+    $("res-title") ? $("res-title").value : "",
+    $("res-caption") ? $("res-caption").value : "",
+    $("res-hashtags") ? $("res-hashtags").value : "",
+  ].filter(Boolean).join("\n\n");
+  try { if (txt) await navigator.clipboard.writeText(txt); } catch {}
+  const toast = $("share-toast");
+  if (toast) {
+    toast.textContent = "Judul, caption & hashtag disalin ke clipboard. Membuka " + platformName + "...";
+    toast.classList.remove("hidden");
+    setTimeout(() => toast.classList.add("hidden"), 4000);
+  }
+  window.open(url, "_blank", "noopener");
+}
+if ($("btn-share-tiktok")) {
+  $("btn-share-tiktok").onclick = () => triggerQuickShare("TikTok Studio", "https://www.tiktok.com/creator-center/upload");
+}
+if ($("btn-share-shorts")) {
+  $("btn-share-shorts").onclick = () => triggerQuickShare("YouTube Studio", "https://studio.youtube.com/");
+}
+
 /* ---------- settings ---------- */
 async function loadSettings() {
   try {
@@ -2615,7 +3052,9 @@ async function loadSettings() {
       r.checked = r.value === st.ai_mode;
     });
     $("api-status").textContent = s.ai_configured
-      ? "Terhubung (" + (s.ai_provider || "ai") + " · model: " + s.ai_model + "). Full AI Mode aktif bila dipilih."
+      ? (s.gemini_ok === false
+          ? "Gemini bermasalah: " + (s.gemini_status || "gagal terhubung") + " (otomatis fallback ke Lite Mode)."
+          : (s.gemini_status || "Terhubung") + " · model: " + s.ai_model + ". Full AI Mode aktif bila dipilih.")
       : "GEMINI_API_KEY belum diisi — aplikasi berjalan dalam Lite Mode. Isi GEMINI_API_KEY di file .env untuk Gemini Scoring.";
     $("set-style").value = st.subtitle_style;
     $("set-size").value = st.subtitle_size;
@@ -2642,8 +3081,57 @@ async function loadSettings() {
     $("cookies-status").innerHTML = s.cookies_txt
       ? "<b style='color:#4ade80'>cookies.txt sudah tersimpan</b>"
       : "<span class='muted'>belum ada cookies tersimpan</span>";
+    if ($("conn-gemini")) {
+      const cg = $("conn-gemini");
+      if (!s.ai_configured) { cg.textContent = "Lite Mode"; cg.className = "badge"; }
+      else if (s.gemini_ok === false) { cg.textContent = "Bermasalah"; cg.className = "badge warn"; }
+      else { cg.textContent = "Terhubung"; cg.className = "badge ok"; }
+    }
+    if ($("conn-yt-api")) {
+      const cy = $("conn-yt-api");
+      cy.textContent = s.youtube_trend_source || (s.youtube_api_configured ? "YouTube API v3 (Resmi)" : "Fallback yt-dlp");
+      cy.className = "badge " + (s.youtube_api_configured ? "ok" : "");
+    }
+    if ($("yt-key-hint")) {
+      $("yt-key-hint").textContent = s.youtube_api_configured ? "(sudah terpasang)" : "(belum diisi)";
+    }
+    if ($("set-yt-api-key")) $("set-yt-api-key").value = "";
+    if ($("set-wm-text")) {
+      try { $("set-wm-text").value = localStorage.getItem("clipku_default_wm") || ""; } catch {}
+    }
+    loadEvalTable();
   } catch (e) {
     $("api-status").textContent = "Gagal memuat pengaturan.";
+  }
+}
+
+async function loadEvalTable() {
+  const wrap = $("eval-table-wrap");
+  if (!wrap) return;
+  try {
+    const ev = await api("GET", "/api/eval");
+    if (!ev || !ev.available || !ev.summary) {
+      wrap.innerHTML = '<p class="muted small">Belum ada laporan <code>data/eval.json</code>. Jalankan <code>python eval/run_eval.py</code>.</p>';
+      return;
+    }
+    const sm = ev.summary;
+    const rows = (ev.results || []).slice(0, 8).map(r =>
+      "<tr><td>" + esc(r.video_id || r.title || "-") + "</td>" +
+      '<td class="mono">' + (r.top3_hit ? '<span class="badge ok">HIT</span>' : '<span class="badge warn">MISS</span>') + "</td>" +
+      '<td class="mono">' + esc(r.top1_score ?? r.best_score ?? "-") + "</td></tr>"
+    ).join("");
+    wrap.innerHTML =
+      '<div class="eval-summary-pills">' +
+        '<span class="chip mono">Top-3 Hit: ' + esc(sm.top3_hit_rate_pct) + "%</span>" +
+        '<span class="chip mono">Queries: ' + esc(sm.top3_hits) + "/" + esc(sm.total_queries) + "</span>" +
+        '<span class="chip mono">Videos: ' + esc(sm.total_videos) + "</span>" +
+      "</div>" +
+      (rows
+        ? '<table class="eval-table"><thead><tr><th>Fixture</th><th>Top-3</th><th>Skor</th></tr></thead><tbody>' + rows + "</tbody></table>"
+        : "") +
+      '<p class="muted small" style="margin-top:6px">Catatan: Evaluasi menggunakan fixture sintetis (<code>eval/dataset.json</code>) untuk regression test logika <code>find_clips</code>.</p>';
+  } catch {
+    wrap.innerHTML = '<p class="muted small">Gagal memuat Eval Harness.</p>';
   }
 }
 
@@ -2669,7 +3157,7 @@ $("btn-cookies-del").onclick = async () => {
 $("btn-save-settings").onclick = async () => {
   const mode = document.querySelector('input[name="ai_mode"]:checked');
   try {
-    await api("POST", "/api/settings", { patch: {
+    const patch = {
       ai_mode: mode ? mode.value : "lite",
       subtitle_style: $("set-style").value,
       subtitle_size: $("set-size").value,
@@ -2685,7 +3173,18 @@ $("btn-save-settings").onclick = async () => {
       highlight_color: $("set-hcolor").value,
       social_preset: $("set-preset").value,
       max_duration: parseInt($("set-maxdur").value, 10),
-    }});
+    };
+    const ytKeyVal = $("set-yt-api-key") ? $("set-yt-api-key").value.trim() : "";
+    if (ytKeyVal) patch.youtube_api_key = ytKeyVal;
+    const savedRes = await api("POST", "/api/settings", { patch });
+    if ($("conn-yt-api") && savedRes.youtube_trend_source) {
+      $("conn-yt-api").textContent = savedRes.youtube_trend_source;
+      $("conn-yt-api").className = "badge " + (savedRes.youtube_api_configured ? "ok" : "");
+    }
+    if ($("set-yt-api-key")) $("set-yt-api-key").value = "";
+    if ($("set-wm-text")) {
+      try { localStorage.setItem("clipku_default_wm", $("set-wm-text").value.trim()); } catch {}
+    }
     $("settings-msg").textContent = "Pengaturan tersimpan.";
     setTimeout(() => $("settings-msg").textContent = "", 2500);
   } catch (e) {
@@ -2696,7 +3195,7 @@ $("btn-save-settings").onclick = async () => {
 $("btn-cleanup").onclick = async () => {
   if (!confirm("Hapus file sementara (cache download)? Project & pengaturan tetap aman.")) return;
   try {
-    const r = await api("POST", "/api/cleanup");
+    const r = await api("POST", "/api/cleanup", { confirm: true });
     $("cleanup-msg").textContent = "Dihapus " + r.deleted + " file (" + r.freed_mb + " MB).";
   } catch (e) {
     $("cleanup-msg").textContent = "Gagal: " + e.message;
@@ -3243,13 +3742,23 @@ $("btn-alb-render").onclick = async () => {
   }
 };
 
-/* ---------- M8a: Trending Topik + Ide Konten Instagram ---------- */
+/* ---------- M8a: Visual Viral Video Radar + Trending Topik + Ide Konten IG ---------- */
 const trState = {
   country: "ID",
   category: "all",
+  platform: "all",
   loaded: false,
+  viralVideos: [],
+  topics: [],
   items: [],
   lastIgText: "",
+};
+
+const TR_PLAT_LABEL = {
+  youtube: "YouTube",
+  youtube_shorts: "Shorts",
+  tiktok: "TikTok",
+  instagram_reels: "IG Reels",
 };
 
 const TR_CAT_LABEL = {
@@ -3270,18 +3779,153 @@ function copyTextBtn(btn, text) {
   }).catch(() => {});
 }
 
-function renderTrendingSources(st) {
+function renderTrendingSources(st, ytMode) {
   const bar = $("tr-sources-bar");
   const g = st.google || {};
   const yt = st.youtube || {};
+  const tt = st.tiktok || {};
+  const ig = st.instagram_reels || {};
   const x = st.x || {};
   const xCls = x.status === "ok" ? "ok" : "warn";
   const xMsg = x.message || "Butuh API key X";
+  if ($("tr-yt-mode-badge")) $("tr-yt-mode-badge").textContent = ytMode || yt.mode || "Fallback yt-dlp";
   bar.innerHTML =
-    '<span class="tr-src-pill ' + (g.count > 0 ? "ok" : "") + '">Google Trends: ' + (g.count || 0) + " topik</span>" +
-    '<span class="tr-src-pill ' + (yt.count > 0 ? "ok" : "") + '">YouTube: ' + (yt.count || 0) + " topik</span>" +
+    '<span class="tr-src-pill ' + (yt.count > 0 ? "ok" : "") + '">YouTube &amp; Shorts: ' + (yt.count || 0) + " video</span>" +
+    '<span class="tr-src-pill ' + (tt.count > 0 ? "ok" : "") + '">TikTok: ' + (tt.count || 0) + "</span>" +
+    '<span class="tr-src-pill ' + (ig.count > 0 ? "ok" : "") + '">IG Reels: ' + (ig.count || 0) + "</span>" +
+    '<span class="tr-src-pill ' + (g.count > 0 ? "ok" : "") + '">Google Trends: ' + (g.count || 0) + " berita</span>" +
     '<span class="tr-src-pill ' + xCls + '">X: ' + esc(xMsg) + "</span>";
 }
+
+function renderViralVideoGrid() {
+  const vidSec = $("tr-video-section");
+  const newsSec = $("tr-news-section");
+  const grid = $("tr-video-grid");
+  if (!grid) return;
+
+  const plat = trState.platform || "all";
+  if (vidSec) vidSec.classList.toggle("hidden", plat === "news");
+  if (newsSec) newsSec.classList.toggle("hidden", plat !== "all" && plat !== "news");
+  if (plat === "news") return;
+
+  const list = plat === "all"
+    ? trState.viralVideos
+    : trState.viralVideos.filter(v => v.platform === plat);
+
+  if (!list.length) {
+    grid.innerHTML = '<p class="muted small comp-empty">Belum ada video untuk filter platform ini. Coba klik Refresh atau pilih Semua Video.</p>';
+    return;
+  }
+
+  grid.innerHTML = "";
+  list.forEach(v => {
+    const card = document.createElement("div");
+    card.className = "vv-card";
+    const pLbl = TR_PLAT_LABEL[v.platform] || "Video";
+    const thumbHtml = v.thumbnail
+      ? '<img src="' + esc(v.thumbnail) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">'
+      : '<div class="vv-thumb-fallback">' + ico("film", "ico ico-lg") + "<span>" + esc(pLbl) + "</span></div>";
+    const canPlay = Boolean(v.embed_url || (!v.is_reference && v.url));
+    const canComp = !v.is_reference && (Number(v.duration) || 0) > 0 && Number(v.duration) <= 60;
+
+    card.innerHTML =
+      '<div class="vv-thumb-wrap">' +
+        thumbHtml +
+        '<span class="vv-plat-badge p-' + esc(v.platform) + '">' + esc(pLbl) + "</span>" +
+        '<span class="vv-stats-badge">' + esc(v.views_text || "Populer") + " • " + esc(v.duration_text || "0:30") + "</span>" +
+        (canPlay ? '<button type="button" class="vv-play-btn" title="Putar Preview">' + ico("play", "ico") + "</button>" : "") +
+      "</div>" +
+      '<div class="vv-body">' +
+        '<div class="vv-title" title="' + esc(v.title) + '">' + esc(v.title) + "</div>" +
+        '<div class="vv-meta">' + esc(v.channel || pLbl) + " · " + esc(v.published_at || "") + "</div>" +
+        '<div class="vv-actions">' +
+          (v.is_reference
+            ? '<a class="primary sm vv-btn-cut" href="' + esc(v.url) + '" target="_blank" rel="noopener noreferrer">Buka Tagar ' + esc(pLbl) + "</a>"
+            : '<button type="button" class="primary sm vv-btn-cut">' + ico("scissors", "ico ico-sm") + " Potong / Analisis Klip</button>") +
+          (canComp ? '<button type="button" class="ghost sm vv-btn-comp">+ Kompilasi</button>' : "") +
+          '<button type="button" class="ghost sm vv-btn-ig" title="Buat Ide IG">' + ico("lightbulb", "ico ico-sm") + " Ide IG</button>" +
+        "</div>" +
+      "</div>";
+
+    const playBtn = card.querySelector(".vv-play-btn");
+    if (playBtn) {
+      playBtn.onclick = async () => {
+        const wrap = card.querySelector(".vv-thumb-wrap");
+        let embed = v.embed_url || "";
+        if (!embed && v.url) {
+          try {
+            const pr = await api("POST", "/api/trending/preview-stream", { url: v.url });
+            embed = pr.embed_url || "";
+          } catch {}
+        }
+        if (!embed) {
+          window.open(v.url, "_blank", "noopener");
+          return;
+        }
+        const box = document.createElement("div");
+        box.className = "vv-player-box";
+        box.innerHTML =
+          '<iframe src="' + esc(embed) + '" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>' +
+          '<button type="button" class="vv-player-close">Tutup</button>';
+        box.querySelector(".vv-player-close").onclick = () => box.remove();
+        wrap.appendChild(box);
+      };
+    }
+
+    const cutBtn = card.querySelector(".vv-btn-cut");
+    if (cutBtn && !v.is_reference) {
+      cutBtn.onclick = () => {
+        switchSourceTab("youtube");
+        setActiveSidebar("nav-dashboard");
+        if ($("url")) $("url").value = v.url;
+        if ($("btn-fetch")) $("btn-fetch").click();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      };
+    }
+
+    const compBtn = card.querySelector(".vv-btn-comp");
+    if (compBtn) {
+      compBtn.onclick = () => {
+        switchSourceTab("compilation");
+        setActiveSidebar("nav-compilation");
+        if (typeof addCompItem === "function") {
+          addCompItem({
+            video_id: v.video_id || v.id,
+            url: v.url,
+            title: v.title,
+            thumbnail: v.thumbnail,
+            duration: Number(v.duration) || 30,
+          });
+        } else if ($("comp-paste-urls")) {
+          $("comp-paste-urls").value = v.url;
+          if ($("btn-comp-add-links")) $("btn-comp-add-links").click();
+        }
+      };
+    }
+
+    const igBtn = card.querySelector(".vv-btn-ig");
+    if (igBtn) {
+      igBtn.onclick = () => {
+        generateIgFromTopic({
+          topic: v.title,
+          category: v.category || "entertainment",
+          published_at: v.published_at,
+          related_articles: [{ title: v.title, media: pLbl + " · " + (v.channel || ""), url: v.url, date: v.published_at }],
+        }, igBtn);
+      };
+    }
+
+    grid.appendChild(card);
+  });
+}
+
+document.querySelectorAll("#tr-platform-tabs .pill").forEach(b => {
+  b.onclick = () => {
+    trState.platform = b.dataset.plat || "all";
+    document.querySelectorAll("#tr-platform-tabs .pill").forEach(x => x.classList.toggle("selected", x === b));
+    renderViralVideoGrid();
+  };
+});
 
 function renderTrendingList(items) {
   const box = $("tr-list");
@@ -3339,13 +3983,16 @@ async function loadTrending(refresh = false) {
     });
     const data = await api("GET", "/api/trending?" + qs.toString());
     trState.loaded = true;
+    trState.viralVideos = data.viral_videos || [];
+    trState.topics = data.trending_topics || data.items || [];
     trState.items = data.items || [];
-    renderTrendingSources(data.sources_status || {});
-    renderTrendingList(trState.items);
+    renderTrendingSources(data.sources_status || {}, data.youtube_source);
+    renderViralVideoGrid();
+    renderTrendingList(trState.topics);
     $("tr-status").textContent =
       "Diperbarui " + (data.fetched_at || "") +
       (data.cached ? " (dari cache 1 jam)" : "") +
-      " · " + trState.items.length + " topik";
+      " · " + trState.viralVideos.length + " video viral · " + trState.topics.length + " berita Google Trends";
   } catch (e) {
     hide($("tr-status"));
     showErr($("tr-error"), e.message);

@@ -53,7 +53,8 @@ def save_project(video_id, url, info, clips, segments, transcript_source, status
              len(clips), json.dumps(clips, ensure_ascii=False),
              json.dumps(segments, ensure_ascii=False), transcript_source, now,
              json.dumps({"id": info.get("id"), "webpage_url": info.get("webpage_url"),
-                         "heatmap": info.get("heatmap") or []}, ensure_ascii=False),
+                         "heatmap": info.get("heatmap") or [],
+                         "transcript_note": info.get("transcript_note", "")}, ensure_ascii=False),
              project_type),
         )
     return pid
@@ -87,6 +88,7 @@ def get_project(pid):
         "thumbnail": d.get("thumbnail"), "url": d.get("url"),
         "webpage_url": extra.get("webpage_url") or d.get("url"),
         "heatmap": extra.get("heatmap") or [],
+        "transcript_note": extra.get("transcript_note", ""),
     }
     return d
 
@@ -96,10 +98,38 @@ def update_project_status(pid, status):
         c.execute("UPDATE projects SET status=? WHERE id=?", (status, pid))
 
 
-def delete_project(pid):
+def list_active_refs():
+    """Kembalikan (active_video_ids, active_render_files, active_thumbs) dari SQLite."""
     with _conn() as c:
+        prows = c.execute("SELECT video_id, thumbnail FROM projects").fetchall()
+        rrows = c.execute("SELECT file FROM renders").fetchall()
+    vids = {r[0] for r in prows if r[0]}
+    thumbs = {r[1] for r in prows if r[1]}
+    rfiles = {r[0] for r in rrows if r[0]}
+    return vids, rfiles, thumbs
+
+
+def delete_project(pid):
+    """Ambil referensi file milik project sebelum menghapus baris SQLite.
+    Return dict(video_id, thumbnail, render_files, vid_still_used) atau None bila tidak ada."""
+    with _conn() as c:
+        prow = c.execute("SELECT video_id, thumbnail FROM projects WHERE id=?", (pid,)).fetchone()
+        if not prow:
+            return None
+        vid, thumb = prow[0], prow[1]
+        rrows = c.execute("SELECT file FROM renders WHERE project_id=?", (pid,)).fetchall()
+        render_files = [r[0] for r in rrows if r[0]]
         c.execute("DELETE FROM renders WHERE project_id=?", (pid,))
         c.execute("DELETE FROM projects WHERE id=?", (pid,))
+        other = 0
+        if vid:
+            other = c.execute("SELECT COUNT(*) FROM projects WHERE video_id=?", (vid,)).fetchone()[0]
+    return {
+        "video_id": vid,
+        "thumbnail": thumb,
+        "render_files": render_files,
+        "vid_still_used": other > 0,
+    }
 
 
 def save_render(project_id, clip_index, start, end, format_, title, file, status="completed"):

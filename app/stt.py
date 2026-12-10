@@ -13,13 +13,15 @@ from . import pipeline
 class CaptionProvider:
     name = "caption"
 
-    def get_segments(self, vid, url, duration):
-        segs = pipeline.fetch_captions(vid, url)
+    def get_segments(self, vid, url, duration, reason_out=None):
+        segs = pipeline.fetch_captions(vid, url, reason_out=reason_out)
         if not segs:
             return None
         covered = sum(e - s for s, e, _ in segs)
         # video panjang (live/gaming) sering punya jeda tanpa ucapan -> cukup >= 10 segmen atau >= 15% durasi
         if len(segs) < 3 or (len(segs) < 10 and covered < 0.15 * max(1, duration)):
+            if isinstance(reason_out, dict):
+                reason_out["reason"] = "Caption terlalu pendek/minim ucapan; fallback ke audio+heatmap."
             return None
         return segs
 
@@ -31,22 +33,47 @@ class WhisperProvider:
         self._models = {}
 
     @staticmethod
-    def available():
+    def _backend():
         try:
             import faster_whisper  # noqa: F401
-            return True
+            return "faster_whisper"
         except Exception:
-            return False
+            pass
+        try:
+            import whisper  # noqa: F401
+            return "openai_whisper"
+        except Exception:
+            return ""
+
+    @staticmethod
+    def available():
+        return bool(WhisperProvider._backend())
 
     def _model(self, name):
-        if name not in self._models:
-            pipeline._patch_av()
-            from faster_whisper import WhisperModel
-            self._models[name] = WhisperModel(name, device="cpu", compute_type="int8")
-        return self._models[name]
+        backend = self._backend()
+        key = (backend, name)
+        if key not in self._models:
+            if backend == "faster_whisper":
+                pipeline._patch_av()
+                from faster_whisper import WhisperModel
+                self._models[key] = WhisperModel(name, device="cpu", compute_type="int8")
+            elif backend == "openai_whisper":
+                import whisper
+                self._models[key] = whisper.load_model(name)
+            else:
+                raise RuntimeError("Whisper tidak terpasang.")
+        return self._models[key]
 
     def transcribe_full(self, wav, progress=None):
+        backend = self._backend()
         m = self._model("base")
+        if backend == "openai_whisper":
+            res = m.transcribe(str(wav), word_timestamps=False)
+            return [
+                (float(s["start"]), float(s["end"]), str(s.get("text") or "").strip())
+                for s in (res.get("segments") or [])
+                if str(s.get("text") or "").strip()
+            ]
         segments, info = m.transcribe(str(wav), beam_size=5)
         out = []
         total = getattr(info, "duration", None) or 1.0
@@ -58,9 +85,19 @@ class WhisperProvider:
 
     def transcribe_words_exact(self, clip_wav):
         """Transkripsi ulang audio klip yang SUDAH dipotong (mulai 0.00 dtk)
-        dengan word_timestamps=True + vad_filter=True agar karaoke 100% sinkron."""
+        dengan word_timestamps=True agar karaoke 100% sinkron dengan gelombang suara."""
         try:
+            backend = self._backend()
             m = self._model("small")
+            if backend == "openai_whisper":
+                res = m.transcribe(str(clip_wav), word_timestamps=True)
+                words = []
+                for s in (res.get("segments") or []):
+                    for w in (s.get("words") or []):
+                        txt = str(w.get("word") or "").strip()
+                        if txt:
+                            words.append((float(w["start"]), float(w["end"]), txt))
+                return words or None
             try:
                 segments, _ = m.transcribe(
                     str(clip_wav), word_timestamps=True, vad_filter=True, beam_size=5
@@ -101,18 +138,23 @@ class SpeechToTextService:
         self.caption = CaptionProvider()
         self.whisper = WhisperProvider()
         self.whisper_enabled = whisper_enabled and WhisperProvider.available()
+        self.last_note = ""
 
     def get_transcript(self, vid, url, wav, duration, progress=None):
         """-> (segments, source). Fallback ke mode audio+heatmap bila transkrip tidak tersedia."""
-        segs = self.caption.get_segments(vid, url, duration)
+        reason_box = {}
+        segs = self.caption.get_segments(vid, url, duration, reason_out=reason_box)
         if segs:
+            self.last_note = ""
             return segs, "caption"
         if self.whisper_enabled:
             if progress:
                 progress(0)
             segs = self.whisper.transcribe_full(wav, progress)
             if len(segs) >= 3:
+                self.last_note = ""
                 return segs, "whisper"
+        self.last_note = reason_box.get("reason") or "Transkrip tidak tersedia; fallback ke audio+heatmap."
         return [], "audio+heatmap"
 
     def get_words(self, wav, start, end):

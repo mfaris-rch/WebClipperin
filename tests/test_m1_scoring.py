@@ -44,6 +44,7 @@ class TestMilestone1Scoring(unittest.TestCase):
         self.assertEqual(status["ai_mode_effective"], "lite")
 
     def test_config_gemini_priority(self):
+        os.environ.pop("GEMINI_MODEL", None)
         os.environ["GEMINI_API_KEY"] = "test-gemini-key"
         os.environ["AI_API_KEY"] = "test-openrouter-key"
         self.assertTrue(config.ai_configured())
@@ -93,6 +94,7 @@ class TestMilestone1Scoring(unittest.TestCase):
         self.assertEqual(c["score_breakdown"]["mode"], "lite")
 
     def test_gemini_rerank_and_content_with_mock(self):
+        os.environ.pop("GEMINI_MODEL", None)
         os.environ["GEMINI_API_KEY"] = "fake-key"
         clips = [
             {

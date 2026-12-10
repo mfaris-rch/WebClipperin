@@ -17,7 +17,8 @@ HEADER = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
-WrapStyle: 0
+WrapStyle: 2
+Collisions: Normal
 ScaledBorderAndShadow: yes
 YCbCr Matrix: TV.709
 
@@ -166,17 +167,46 @@ def _chunk_words(words, max_words=9):
     return lines
 
 
-def _distribute_words(segments, max_words=3):
-    """Pecah segments menjadi chunk 3-5 kata ala CapCut, dengan waktu
-    yang didistribusikan proporsional jumlah kata.
+def _word_weight(w: str) -> int:
+    """Bobot durasi kata berbasis panjang karakter + jumlah huruf vokal/suku kata."""
+    s = str(w or "")
+    vowels = sum(1 for ch in s.lower() if ch in "aiueo")
+    return max(2, len(s) + vowels)
+
+
+def _enforce_monotonic_events(events, gap=0.02):
+    """Paksa semua event subtitle monotonik dan bebas tumpang tindih dengan jeda aman >= gap."""
+    ordered = sorted(events, key=lambda x: (float(x[0]), float(x[1])))
+    out = []
+    for raw_st, raw_en, txt in ordered:
+        st = max(0.0, float(raw_st))
+        en = max(st + 0.06, float(raw_en))
+        if not str(txt or "").strip():
+            continue
+        if out:
+            prev_st, prev_en, prev_txt = out[-1]
+            if st < prev_en + gap:
+                new_prev_en = max(prev_st + 0.06, st - gap)
+                out[-1] = (prev_st, new_prev_en, prev_txt)
+                if st < new_prev_en + gap:
+                    st = new_prev_en + gap
+                en = max(st + 0.06, en)
+        out.append((st, en, txt))
+    return out
+
+
+def _distribute_words(segments, max_words=4):
+    """Pecah segments menjadi chunk 4-6 kata ala CapCut, dengan waktu
+    yang didistribusikan proporsional panjang suku kata/karakter.
     -> [(start, end, [words])] berurutan, tidak tumpang tindih."""
     chunks = []
     for s, e, text in segments:
-        text = re.sub(r"\s+", " ", str(text)).strip()
+        text = re.sub(r"\[[^\]]{1,48}\]|\([^)]{1,48}\)", " ", str(text or ""))
+        text = re.sub(r"\s+", " ", text).strip()
         words = [w for w in text.split(" ") if w]
         if not words:
             continue
-        dur = max(0.4, e - s)
+        dur = max(0.25, float(e) - float(s))
         groups, cur = [], []
         for w in words:
             cur.append(w)
@@ -185,10 +215,11 @@ def _distribute_words(segments, max_words=3):
                 cur = []
         if cur:
             groups.append(cur)
-        total = sum(len(g) for g in groups) or 1
-        t = s
-        for g in groups:
-            gd = dur * len(g) / total
+        g_weights = [sum(_word_weight(w) for w in g) for g in groups]
+        total = sum(g_weights) or 1
+        t = float(s)
+        for g, gw in zip(groups, g_weights):
+            gd = dur * gw / total
             chunks.append((t, t + gd, g))
             t += gd
     return chunks
@@ -290,17 +321,22 @@ def filter_words_in_range(words, clip_start, clip_end=None):
 
 
 def segments_to_words_in_range(segments, clip_start, clip_end):
-    """Konversi segmen kalimat ke timestamp kata proporsional, lalu filter ketat
-    pada level kata (buang kata sebelum clip_start - 0.05) dan geser ke 0.00."""
+    """Konversi segmen kalimat ke timestamp kata proporsional suku kata/karakter,
+    memastikan segmen tidak tumpang tindih, buang kata sebelum clip_start - 0.05, dan geser ke 0.00."""
     cs = float(clip_start or 0.0)
     ce = float(clip_end)
+    ordered = sorted(segments or [], key=lambda x: (float(x[0]), float(x[1])))
     raw_words = []
-    for seg in (segments or []):
-        ss, se, tx = float(seg[0]), float(seg[1]), str(seg[2] or "").strip()
-        if se <= cs or ss >= ce or not tx:
+    prev_end = 0.0
+    for seg in ordered:
+        ss = max(prev_end, float(seg[0]))
+        se = float(seg[1])
+        tx = re.sub(r"\[[^\]]{1,48}\]|\([^)]{1,48}\)", " ", str(seg[2] or ""))
+        tx = re.sub(r"\s+", " ", tx).strip()
+        if se <= cs or ss >= ce or se <= ss or not tx:
             continue
         ws = tx.split()
-        weights = [max(2, len(w)) for w in ws]
+        weights = [_word_weight(w) for w in ws]
         tw = sum(weights) or 1
         dur = max(0.1, se - ss)
         t_cur = ss
@@ -308,6 +344,7 @@ def segments_to_words_in_range(segments, clip_start, clip_end):
             wd = dur * wt_len / tw
             raw_words.append((t_cur, t_cur + wd, w))
             t_cur += wd
+        prev_end = se
     return filter_words_in_range(raw_words, cs, ce)
 
 
@@ -331,7 +368,7 @@ def build(path, style="bold", size="M", position="bottom",
     events = []
 
     if words:
-        chunk_max = 4 if style == "mega_impact" else (3 if style in ("pill", "hormozi") else 4)
+        chunk_max = 4 if style == "mega_impact" else (4 if style in ("pill", "hormozi") else 5)
         base_fs = int(BASE_SIZES[size] * STYLE_DEFS[style]["size"])
         for ch in _chunk_words(words, max_words=chunk_max):
             if style in ("pill", "hormozi"):
@@ -339,7 +376,7 @@ def build(path, style="bold", size="M", position="bottom",
                 events.extend(_active_word_events(rel_ch, style_name, style, highlight_color))
                 continue
             st = max(0.0, ch[0][0] + shift)
-            en = max(st + 0.1, ch[-1][1] + shift + 0.15)
+            en = max(st + 0.1, ch[-1][1] + shift + 0.08)
             if style == "mega_impact":
                 text = _mega_impact_text([wt for _, _, wt in ch], base_fs=base_fs)
             elif style == "highlight":
@@ -355,16 +392,16 @@ def build(path, style="bold", size="M", position="bottom",
                     _transform_text(wt, style) for _, _, wt in ch))
             events.append((st, en, text))
     elif segments:
-        seg_max = 4 if style == "mega_impact" else 3
+        seg_max = 4
         base_fs = int(BASE_SIZES[size] * STYLE_DEFS[style]["size"])
         for st, en, ws in _distribute_words(segments, max_words=seg_max):
             st = max(0.0, st + shift)
             en = max(st + 0.1, en + shift)
             if style in ("pill", "hormozi"):
-                # interpolasi durasi per kata proporsional panjang huruf agar alami
-                weights = [max(2, len(w)) for w in ws]
+                # interpolasi durasi per kata proporsional panjang suku kata/karakter
+                weights = [_word_weight(w) for w in ws]
                 tw = sum(weights) or 1
-                dur = max(0.3, en - st)
+                dur = max(0.25, en - st)
                 t_cur = st
                 w_items = []
                 for w, wt_len in zip(ws, weights):
@@ -386,6 +423,7 @@ def build(path, style="bold", size="M", position="bottom",
     else:
         raise ValueError("words atau segments harus diisi")
 
+    events = _enforce_monotonic_events(events, gap=0.02)
     header = HEADER.format(styles=_style_line(style_name, style, size, position,
                                                highlight_color, preset))
     lines = [header]
@@ -435,6 +473,7 @@ def build_srt(path, words=None, segments=None, clip_offset=0.0, offset_sec=0.0):
             events.append((max(0.0, st + shift), max(0.1, en + shift), " ".join(ws)))
     else:
         raise ValueError("words atau segments harus diisi")
+    events = _enforce_monotonic_events(events, gap=0.02)
     lines = []
     n = 0
     for st, en, text in events:

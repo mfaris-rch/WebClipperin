@@ -33,6 +33,7 @@ DEFAULT_SETTINGS = {
     "music": False,               # musik latar + auto-ducking
     "highlight_color": "yellow",  # yellow|green|cyan|pink|orange|white
     "social_preset": "tiktok",    # tiktok|reels|shorts (zona aman)
+    "youtube_api_key": "",        # opsional: YouTube Data API v3 key untuk trending resmi
 }
 
 
@@ -66,11 +67,66 @@ def get_settings():
     return merged
 
 
+_SETTINGS_ENUMS = {
+    "ai_mode": {"lite", "full"},
+    "subtitle_style": {"clean", "bold", "highlight", "minimal", "pill", "hormozi", "mega_impact"},
+    "subtitle_size": {"S", "M", "L"},
+    "subtitle_position": {"top", "center", "bottom"},
+    "format": {"9:16", "1:1", "16:9"},
+    "video_quality": {"720p", "1080p"},
+    "crop_position": {"left", "center", "right"},
+    "highlight_color": {"yellow", "green", "cyan", "pink", "orange", "white", "blue", "red"},
+    "social_preset": {"tiktok", "reels", "shorts"},
+}
+
+_SETTINGS_BOOLS = {
+    "subtitle_enabled", "whisper_karaoke", "whisper_fallback",
+    "smart_crop", "silence_cut", "music",
+}
+
+
+def validate_settings_patch(patch) -> dict:
+    """Validasi seluruh field patch sebelum disimpan; tolak bila ada key tak dikenal atau nilai salah."""
+    if not isinstance(patch, dict):
+        raise ValueError("Payload patch pengaturan harus berupa objek JSON.")
+    validated = {}
+    for k, v in patch.items():
+        if k not in DEFAULT_SETTINGS:
+            raise ValueError(f"Key pengaturan tidak dikenal: '{k}'.")
+        if k in _SETTINGS_ENUMS:
+            if not isinstance(v, str) or v not in _SETTINGS_ENUMS[k]:
+                opts = ", ".join(sorted(_SETTINGS_ENUMS[k]))
+                raise ValueError(f"Nilai '{k}' tidak valid (harus salah satu dari: {opts}).")
+            validated[k] = v
+        elif k in _SETTINGS_BOOLS:
+            if not isinstance(v, bool):
+                raise ValueError(f"Nilai '{k}' harus berupa boolean (true/false).")
+            validated[k] = v
+        elif k == "max_duration":
+            if isinstance(v, bool) or not isinstance(v, int):
+                raise ValueError("Nilai 'max_duration' harus berupa bilangan bulat (integer).")
+            if v != 0 and not (60 <= v <= 36000):
+                raise ValueError("Nilai 'max_duration' harus 0 (tanpa batas) atau antara 60 hingga 36000 detik.")
+            validated[k] = v
+        elif k == "subtitle_offset_ms":
+            if isinstance(v, bool) or not isinstance(v, int):
+                raise ValueError("Nilai 'subtitle_offset_ms' harus berupa bilangan bulat (integer).")
+            if not (-2000 <= v <= 2000):
+                raise ValueError("Nilai 'subtitle_offset_ms' harus antara -2000 hingga 2000 ms.")
+            validated[k] = v
+        elif k == "youtube_api_key":
+            if not isinstance(v, str):
+                raise ValueError("Nilai 'youtube_api_key' harus berupa teks (string).")
+            if len(v.strip()) > 200:
+                raise ValueError("Nilai 'youtube_api_key' terlalu panjang (maks 200 karakter).")
+            validated[k] = v.strip()
+    return validated
+
+
 def save_settings(patch):
+    validated = validate_settings_patch(patch)
     cur = get_settings()
-    for k in DEFAULT_SETTINGS:
-        if k in patch:
-            cur[k] = patch[k]
+    cur.update(validated)
     SETTINGS_PATH.write_text(json.dumps(cur, indent=2), encoding="utf-8")
     return cur
 
@@ -79,6 +135,17 @@ def save_settings(patch):
 
 def gemini_api_key():
     return os.environ.get("GEMINI_API_KEY", "").strip()
+
+
+def youtube_api_key():
+    env_k = os.environ.get("YOUTUBE_API_KEY", "").strip()
+    if env_k:
+        return env_k
+    return str(get_settings().get("youtube_api_key") or "").strip()
+
+
+def youtube_api_configured():
+    return bool(youtube_api_key())
 
 
 def gemini_model():
@@ -141,15 +208,39 @@ def ffmpeg_version():
         return ""
 
 
+_GEMINI_STATUS = {"ok": None, "status": ""}
+
+
+def set_gemini_status(ok: bool, status: str):
+    _GEMINI_STATUS["ok"] = bool(ok)
+    _GEMINI_STATUS["status"] = (status or "").strip()
+
+
+def get_gemini_status() -> tuple[bool, str]:
+    if not gemini_api_key():
+        return False, "Belum dikonfigurasi (Lite Mode)"
+    if _GEMINI_STATUS["ok"] is None:
+        return True, f"Dikonfigurasi ({gemini_model()})"
+    return bool(_GEMINI_STATUS["ok"]), _GEMINI_STATUS["status"]
+
+
 def service_status():
-    s = get_settings()
+    s = dict(get_settings())
+    yt_cfg = youtube_api_configured()
+    # Jangan pernah bocorkan raw API key ke frontend
+    s["youtube_api_key"] = ""
     ck = DATA / "cookies.txt"
+    gem_ok, gem_msg = get_gemini_status()
     return {
         "settings": s,
         "ai_configured": ai_configured(),
         "ai_provider": ai_provider(),
         "ai_mode_effective": "full" if (s["ai_mode"] == "full" and ai_configured()) else "lite",
         "ai_model": ai_model() if ai_configured() else "",
+        "gemini_ok": gem_ok,
+        "gemini_status": gem_msg,
+        "youtube_api_configured": yt_cfg,
+        "youtube_trend_source": "YouTube API v3 (Resmi)" if yt_cfg else "Fallback yt-dlp",
         "whisper_available": whisper_available(),
         "whisper_karaoke_effective": bool(s["whisper_karaoke"] and whisper_available()),
         "cv2_available": cv2_available(),
