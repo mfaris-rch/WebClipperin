@@ -57,7 +57,7 @@ app/
   trending.py   # radar trending / threads / footage / extract-facts (M8)
 static/         # index.html, app.js (SPA), style.css — disajikan di "/"
 fonts/          # font .ttf yang dibundel untuk ASS & drawtext (jangan dihapus)
-tests/          # unittest (6 file, 19 test)
+tests/          # unittest; jalankan semua lewat `unittest discover` (README §8), jangan per file
 eval/           # run_eval.py + dataset.json (fixture sintetis)
 data/           # RUNTIME, di-.gitignore kecuali data/eval.json. Berisi unduhan, wav, caption,
                 # hasil render, uploads/, models/, clipku.db, settings.json, cookies.txt

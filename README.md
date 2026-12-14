@@ -73,6 +73,12 @@ Pastikan **Python 3.10+** dan **FFmpeg** sudah terinstall di PATH:
 1. *(Opsional untuk mode Gemini)* Salin `.env.example` menjadi `.env`, isi `GEMINI_API_KEY=...` dari Google AI Studio. Tanpa `.env`, aplikasi tetap berjalan normal di **LITE Mode**.
 2. Double-click **`run.bat`** → buka **http://localhost:8000**.
 
+`run.bat` membuat `.venv`, memasang `requirements.txt`, lalu memasang **OpenCV** (`opencv-python-headless`)
+untuk **Smart Crop** (aktif secara default). Kalau pemasangan OpenCV gagal (misalnya offline), jendela
+`run.bat` menampilkan `[PERINGATAN]`, server tetap jalan, dan video di-crop ke tengah. Untuk memperbaikinya, jalankan
+`.venv\Scripts\pip install opencv-python-headless` lalu buka ulang `run.bat`. Peringatan serupa
+muncul bila FFmpeg tidak ada di PATH (`winget install Gyan.FFmpeg`).
+
 ### B. Linux / macOS
 ```bash
 python3 -m venv .venv
@@ -142,15 +148,31 @@ python eval/run_eval.py --mode gemini
 ```
 Hasil otomatis disimpan ke `data/eval.json` dan ditampilkan di endpoint `GET /api/eval` serta badge di halaman Beranda.
 
+> **Perhatian:** `data/eval.json` ikut di-track git dan angka di tabel atas berasal dari file itu. Menjalankan
+> `run_eval.py` akan **menimpanya** (minimal `generated_at` berubah). Untuk sekadar mencoba, jalankan eval di
+> salinan repo, atau kembalikan sesudahnya dengan `git checkout -- data/eval.json`.
+
 ---
 
 ## 8. Pengujian Otomatis
 
+Jalankan **seluruh** test (semua file `tests/test_*.py`) dari root repo:
+
 ```bash
-python tests/test_m1_scoring.py
-python tests/test_m2_upload.py
-python tests/test_m3_m5_v3.py
+# Windows
+.venv\Scripts\python -m unittest discover -s tests -p "test_*.py"
+# Linux / macOS
+.venv/bin/python -m unittest discover -s tests -p "test_*.py"
 ```
+
+- **Aman untuk `data/` milikmu:** setiap file test memuat `tests/_isolation.py` sebelum `app`, yang
+  mengarahkan `CLIPKU_DATA_DIR` ke folder sementara (berisi salinan `data/eval.json`), mengosongkan API key
+  dari environment, dan menghapus folder itu saat selesai. Unduhan, riwayat render, `clipku.db`, dan
+  `settings.json` asli tidak disentuh.
+- Beberapa test merender video sungguhan, jadi butuh **FFmpeg** di PATH. Test yang memeriksa `static/app.js`
+  memakai **Node.js** bila tersedia (kalau tidak ada, test itu dilewati).
+- File test baru wajib menulis `from tests import _isolation` sebelum `from app import ...`
+  (dijaga oleh `tests/test_isolation.py`).
 
 ---
 
