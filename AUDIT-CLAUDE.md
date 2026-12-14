@@ -82,7 +82,7 @@ Yang **tidak** dijalankan:
 
 ## 3. Tabel temuan
 
-Ringkasan: **1 × P0, 9 × P1, 14 × P2**. Bukti kode tiap ID ada di §4.
+Ringkasan: **1 × P0, 9 × P1, 14 × P2** (audit awal), ditambah F25 (P1) yang ditemukan saat perbaikan Hari 3. Bukti kode tiap ID ada di §4.
 
 | ID | Sev | Lokasi | Masalah | Dampak ke pengguna | Cara reproduksi | Est |
 |---|---|---|---|---|---|---|
@@ -110,6 +110,7 @@ Ringkasan: **1 × P0, 9 × P1, 14 × P2**. Bukti kode tiap ID ada di §4.
 | F22 | P2 | `.dockerignore` | `data/uploads/`, `data/models/`, `data/*.json3`, `data/*.mp3`/`.flac` tidak dikecualikan | Build context Docker membengkak (upload audio dan lain-lain), build jadi lambat | **[KODE]** | S |
 | F23 | P2 | `README.md:136-140`, `README.md:72-74` | README hanya mendaftar 3 dari 6 file test, tidak memperingatkan bahwa test menulis ke `data/`, dan langkah Windows tidak menyebut OpenCV | Reviewer menjalankan test yang tidak lengkap atau merusak data | **[KODE]** | S |
 | F24 | P2 | `app/main.py:1156-1166` (juga album/visual upload) | Endpoint `async def` menulis file dengan `open()/write()` sinkron per 1 MB | Selama upload besar (≤2 GB), event loop terblokir per chunk sehingga SSE job lain tersendat | **[REPRO?]** Upload file 1–2 GB sambil memantau SSE job render lain, lalu ukur jeda antar event | S |
+| F25 | P1 | `app/pipeline.py:1586` (`cut_silences`) | *Ditemukan saat Hari 3 (F10), ditambahkan setelah audit awal dengan persetujuan pemilik.* Daftar concat untuk potong jeda hening ditulis dengan `_ff_path()`, yaitu escaping untuk **filtergraph** (`C\:/Users/...`). Demuxer concat tidak memahaminya, jadi ffmpeg gagal membuka daftar. Tempat lain (`render_nle_timeline`, kompilasi) sudah memakai `as_posix()` dengan escaping kutip yang benar | Di Windows, render dengan **Potong jeda hening** aktif **selalu gagal** setiap kali ada jeda yang terdeteksi ("Render gagal: ... Error opening input ... _list.txt"). Fitur default OFF, jadi hanya kena saat pengguna menyalakannya | **[RUN]** `cut_silences(demo.mp4, 0, 20, [(2.0,3.5),(6.0,7.5)], dst)` menghasilkan `Error opening input file ..._list.txt. Invalid argument`. Isi baris daftar: `file 'C\:/Users/.../x_p0.mp4'` | S |
 
 ### Sudah diperiksa, tidak ditemukan masalah
 
@@ -358,6 +359,13 @@ with open(dst, "wb") as out:
         chunk = await file.read(1024 * 1024)
         ...
         out.write(chunk)
+```
+
+**F25**: `app/pipeline.py:1586` (`_ff_path` adalah escaping filtergraph, `pipeline.py:1643`):
+
+```python
+lst.write_text("".join(f"file '{_ff_path(p)}'\n" for p in parts),
+               encoding="utf-8")
 ```
 
 ---

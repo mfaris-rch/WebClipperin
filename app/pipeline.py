@@ -1583,8 +1583,9 @@ def cut_silences(src, s, e, silences, dst):
                 str(p)])
             parts.append(p)
         lst = DATA / f"{dst.stem}_list.txt"
-        lst.write_text("".join(f"file '{_ff_path(p)}'\n" for p in parts),
-                       encoding="utf-8")
+        # Daftar concat butuh path biasa (bukan escaping filtergraph _ff_path), seperti di render_nle_timeline (AUDIT-F25)
+        lst.write_text("".join("file '{}'\n".format(p.resolve().as_posix().replace("'", "'\\''"))
+                               for p in parts), encoding="utf-8")
         sh(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
             "-c", "copy", str(dst)])
     finally:
