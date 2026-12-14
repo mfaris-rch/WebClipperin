@@ -212,14 +212,14 @@ function applyJobUI(j, barEl, msgEl, opts = {}) {
   if (typeof opts.onUpdate === "function") opts.onUpdate(j);
 }
 
-async function pollJobFallback(jid, barEl, msgEl, opts = {}, timeoutMs = 600000) {
-  const t0 = Date.now();
+// Tanpa batas waktu tetap: job panjang (video berjam-jam) tetap dipantau selama server melaporkannya
+// berjalan. Job yang macet diakhiri server dengan status error (AUDIT-F14, lihat F08).
+async function pollJobFallback(jid, barEl, msgEl, opts = {}) {
   while (true) {
     const j = await api("GET", "/api/jobs/" + jid);
     applyJobUI(j, barEl, msgEl, opts);
     if (j.status === "done") return j.result;
     if (j.status === "error") throw new Error(j.error || "Terjadi kesalahan.");
-    if (Date.now() - t0 > timeoutMs) throw new Error("Timeout. Coba lagi.");
     await new Promise(r => setTimeout(r, 1200));
   }
 }
