@@ -178,7 +178,22 @@ class FactVideoReq(BaseModel):
 
 # ---------- helpers ----------
 
+# Status job hanya di memori. Job yang sudah selesai/gagal dibuang setelah JOB_TTL_SEC agar memori tidak
+# terus bertambah; job yang masih berjalan/antre tidak pernah dibuang (AUDIT-F12).
+JOB_TTL_SEC = 6 * 3600
+JOB_GONE_MSG = ("Job tidak ditemukan. Server mungkin baru di-restart atau job ini sudah lama selesai. "
+                "Hasil yang sudah jadi tetap ada di Riwayat Render; bila belum ada, ulangi prosesnya ya.")
+
+
+def _prune_jobs(now=None):
+    now = now or time.time()
+    for k, j in list(jobs.items()):
+        if j.get("status") in ("done", "error") and now - float(j.get("updated_at") or now) > JOB_TTL_SEC:
+            jobs.pop(k, None)
+
+
 def new_job(jtype):
+    _prune_jobs()
     jid = uuid.uuid4().hex[:12]
     jobs[jid] = {
         "id": jid, "type": jtype, "status": "queued", "stage": "queued",
@@ -1907,7 +1922,7 @@ def api_trending_render_video(req: FactVideoReq):
 def api_job(jid: str):
     job = jobs.get(jid)
     if not job:
-        raise HTTPException(404, "Job tidak ditemukan.")
+        raise HTTPException(404, JOB_GONE_MSG)
     return job
 
 
@@ -1916,7 +1931,7 @@ async def api_job_events(jid: str):
     """Server-Sent Events (SSE) untuk progress live job:
     queued -> transcribing -> scoring -> rendering -> done / failed."""
     if jid not in jobs:
-        raise HTTPException(404, "Job tidak ditemukan.")
+        raise HTTPException(404, JOB_GONE_MSG)
 
     async def gen():
         last_sig = None
