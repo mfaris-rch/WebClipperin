@@ -464,15 +464,23 @@ def download_audio(vid, url):
 
     def run(ydl):
         ydl.download([url])
-    _with_cookie_fallback(
-        lambda b, s="default": {**_base_opts(b, s),
-                   "format": "bestaudio[abr<=128]/bestaudio/worst[height<=360]/best",
-                   "outtmpl": tmp_tmpl}, run)
-    src = next((p for p in DATA.glob(f"{vid}.audio.*") if p.suffix != ".wav"), None)
-    if not src:
-        raise RuntimeError("Gagal mengunduh audio.")
-    sh(["ffmpeg", "-y", "-i", str(src), "-ar", "16000", "-ac", "1",
-        "-c:a", "pcm_s16le", str(wav)])
+    try:
+        _with_cookie_fallback(
+            lambda b, s="default": {**_base_opts(b, s),
+                       "format": "bestaudio[abr<=128]/bestaudio/worst[height<=360]/best",
+                       "outtmpl": tmp_tmpl}, run)
+        src = next((p for p in DATA.glob(f"{vid}.audio.*") if p.suffix != ".wav"), None)
+        if not src:
+            raise RuntimeError("Gagal mengunduh audio.")
+        sh(["ffmpeg", "-y", "-i", str(src), "-ar", "16000", "-ac", "1",
+            "-c:a", "pcm_s16le", str(wav)])
+    except Exception:
+        wav.unlink(missing_ok=True)  # WAV setengah jadi jangan sampai dipakai ulang di percobaan berikutnya
+        raise
+    finally:
+        # File perantara unduhan (*.audio.*, termasuk .part/.ytdl) selalu dibersihkan (AUDIT-F06)
+        for p in DATA.glob(f"{vid}.audio.*"):
+            p.unlink(missing_ok=True)
     return wav
 
 
