@@ -712,7 +712,8 @@ def do_render(jid, req: RenderReq):
                 found = pipeline.detect_silences(mp4, s_vid, e_vid)
                 if found:
                     setp(jid, 24, f"Memotong {len(found)} jeda hening...")
-                    cut = pipeline.DATA / f"{vid}_{clip_tag}_cut.mp4"
+                    # unik per job: render bersamaan klip yang sama tidak saling menimpa (AUDIT-F10)
+                    cut = pipeline.DATA / f"{vid}_{clip_tag}_cut_{uuid.uuid4().hex[:6]}.mp4"
                     if pipeline.cut_silences(mp4, s_vid, e_vid, found, cut):
                         work_src = cut
                         temp_files.append(cut)

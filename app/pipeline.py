@@ -512,11 +512,33 @@ class _StageError(Exception):
         self.stages = stages
 
 
+def _ready(p):
+    return p.exists() and p.stat().st_size > 1000
+
+
+def _claim_output(tmp, dst):
+    """Pindahkan file sementara milik job ini ke nama final. Bila job lain lebih dulu menghasilkan
+    dst (video/audio yang sama diproses bersamaan), pakai milik job lain dan buang punya sendiri (AUDIT-F10)."""
+    try:
+        if _ready(dst):
+            tmp.unlink(missing_ok=True)
+        else:
+            os.replace(tmp, dst)
+    except OSError:
+        if not _ready(dst):
+            raise
+        tmp.unlink(missing_ok=True)
+    return dst
+
+
 def download_audio(vid, url):
     wav = DATA / f"{vid}.wav"
     if wav.exists() and wav.stat().st_size > 1000:
         return wav
-    tmp_tmpl = str(DATA / f"{vid}.audio.%(ext)s")
+    # Nama sementara unik per job: dua analisis video yang sama tidak saling menimpa/menghapus (AUDIT-F10)
+    tok = uuid.uuid4().hex[:8]
+    tmp_tmpl = str(DATA / f"{vid}.audio.{tok}.%(ext)s")
+    tmp_wav = DATA / f"{vid}.audio.{tok}.out.wav"
 
     def run(ydl):
         ydl.download([url])
@@ -525,17 +547,16 @@ def download_audio(vid, url):
             lambda b, s="default": {**_base_opts(b, s),
                        "format": "bestaudio[abr<=128]/bestaudio/worst[height<=360]/best",
                        "outtmpl": tmp_tmpl}, run)
-        src = next((p for p in DATA.glob(f"{vid}.audio.*") if p.suffix != ".wav"), None)
+        src = next((p for p in DATA.glob(f"{vid}.audio.{tok}.*") if p.suffix != ".wav"), None)
         if not src:
             raise RuntimeError("Gagal mengunduh audio.")
+        # WAV ditulis ke nama sementara dulu: WAV final tidak pernah setengah jadi
         sh(["ffmpeg", "-y", "-i", str(src), "-ar", "16000", "-ac", "1",
-            "-c:a", "pcm_s16le", str(wav)])
-    except Exception:
-        wav.unlink(missing_ok=True)  # WAV setengah jadi jangan sampai dipakai ulang di percobaan berikutnya
-        raise
+            "-c:a", "pcm_s16le", str(tmp_wav)])
+        _claim_output(tmp_wav, wav)
     finally:
-        # File perantara unduhan (*.audio.*, termasuk .part/.ytdl) selalu dibersihkan (AUDIT-F06)
-        for p in DATA.glob(f"{vid}.audio.*"):
+        # File perantara unduhan milik job ini (termasuk .part/.ytdl) selalu dibersihkan (AUDIT-F06)
+        for p in DATA.glob(f"{vid}.audio.{tok}.*"):
             p.unlink(missing_ok=True)
     return wav
 
@@ -582,20 +603,25 @@ def download_video(vid, url, max_height=1080, progress_cb=None):
     def run(ydl):
         ydl.download([url])
     hooks = [_dl_hook(progress_cb, f"video {h}p")] if progress_cb else []
-    _with_cookie_fallback(
-        lambda b, s="default": {**_base_opts(b, s),
-                   "format": _video_format_spec(h),
-                   "merge_output_format": "mp4",
-                   "progress_hooks": hooks,
-                   "outtmpl": str(DATA / f"{vid}_{h}p.video.%(ext)s")}, run)
-    src = next((p for p in DATA.glob(f"{vid}_{h}p.video.*")), None)
-    if not src:
-        raise RuntimeError("Gagal mengunduh video.")
-    if src.suffix != ".mp4":
-        sh(["ffmpeg", "-y", "-i", str(src), "-c", "copy", str(mp4)])
-        src.unlink(missing_ok=True)
-    else:
-        src.rename(mp4)
+    tok = uuid.uuid4().hex[:8]  # nama sementara unik per job (AUDIT-F10)
+    try:
+        _with_cookie_fallback(
+            lambda b, s="default": {**_base_opts(b, s),
+                       "format": _video_format_spec(h),
+                       "merge_output_format": "mp4",
+                       "progress_hooks": hooks,
+                       "outtmpl": str(DATA / f"{vid}_{h}p.video.{tok}.%(ext)s")}, run)
+        src = next((p for p in DATA.glob(f"{vid}_{h}p.video.{tok}.*")), None)
+        if not src:
+            raise RuntimeError("Gagal mengunduh video.")
+        if src.suffix != ".mp4":
+            remux = DATA / f"{vid}_{h}p.video.{tok}.remux.mp4"
+            sh(["ffmpeg", "-y", "-i", str(src), "-c", "copy", str(remux)])
+            src = remux
+        _claim_output(src, mp4)
+    finally:
+        for p in DATA.glob(f"{vid}_{h}p.video.{tok}.*"):
+            p.unlink(missing_ok=True)
     return mp4
 
 
@@ -611,6 +637,7 @@ def download_video_range(vid, url, start, end, max_height=1080, progress_cb=None
     seg_mp4 = DATA / f"{vid}_{h}p_fa_{int(pad_s)}_{int(pad_e)}.mp4"
     if seg_mp4.exists() and seg_mp4.stat().st_size > 1000:
         return seg_mp4, pad_s
+    tok = uuid.uuid4().hex[:8]  # nama sementara unik per job (AUDIT-F10)
     try:
         from yt_dlp.utils import download_range_func
 
@@ -625,20 +652,22 @@ def download_video_range(vid, url, start, end, max_height=1080, progress_cb=None
                 "download_ranges": download_range_func(None, [(pad_s, pad_e)]),
                 "force_keyframes_at_cuts": True,
                 "progress_hooks": hooks,
-                "outtmpl": str(DATA / f"{vid}_{h}p_seg.%(ext)s"),
+                "outtmpl": str(DATA / f"{vid}_{h}p_seg.{tok}.%(ext)s"),
             },
             run,
         )
-        src = next((p for p in DATA.glob(f"{vid}_{h}p_seg.*")), None)
+        src = next((p for p in DATA.glob(f"{vid}_{h}p_seg.{tok}.*")), None)
         if src and src.stat().st_size > 1000:
             if src.suffix != ".mp4":
-                sh(["ffmpeg", "-y", "-i", str(src), "-c", "copy", str(seg_mp4)])
-                src.unlink(missing_ok=True)
-            else:
-                src.rename(seg_mp4)
+                remux = DATA / f"{vid}_{h}p_seg.{tok}.remux.mp4"
+                sh(["ffmpeg", "-y", "-i", str(src), "-c", "copy", str(remux)])
+                src = remux
+            _claim_output(src, seg_mp4)
             return seg_mp4, pad_s
     except Exception:
-        for p in DATA.glob(f"{vid}_{h}p_seg.*"):
+        pass
+    finally:
+        for p in DATA.glob(f"{vid}_{h}p_seg.{tok}.*"):
             p.unlink(missing_ok=True)
     return download_video(vid, url, max_height=h, progress_cb=progress_cb), 0.0
 
