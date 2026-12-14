@@ -2005,10 +2005,29 @@ def api_delete_render(rid: str):
     return {"ok": True}
 
 
+# Subtitle hasil render: {vid}_{clipN|manual}_{9x16|1x1|16x9}[_nle].{srt|ass} (lihat do_render)
+_RENDER_SUB_RE = re.compile(r"^(?P<vid>.+)_(?:clip\d+|manual)_(?:9x16|1x1|16x9)(?:_nle)?\.(?:srt|ass)$")
+
+
+def _is_render_output(name: str) -> bool:
+    """True hanya untuk file hasil yang sah (terdaftar di SQLite), bukan sembarang file di data/
+    seperti settings.json, cookies.txt, clipku.db, wav, atau unduhan sumber (AUDIT-F01)."""
+    vids, render_files, thumbs = db.list_active_refs()
+    if name in render_files:
+        return True
+    if name.endswith("_tracklist.txt"):
+        return name[: -len("_tracklist.txt")] + ".mp4" in render_files
+    if f"/api/download/{name}" in thumbs:
+        return True
+    m = _RENDER_SUB_RE.match(name)
+    return bool(m and m.group("vid") in vids)
+
+
 @app.get("/api/download/{name}")
 def api_download(name: str):
+    data_root = pipeline.DATA.resolve()
     p = (pipeline.DATA / name).resolve()
-    if not str(p).startswith(str(pipeline.DATA.resolve())) or not p.exists():
+    if p.parent != data_root or not _is_render_output(name) or not p.is_file():
         raise HTTPException(404, "File tidak ditemukan.")
     media = {
         "mp4": "video/mp4", "mov": "video/quicktime",
