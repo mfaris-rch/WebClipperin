@@ -740,9 +740,8 @@ def do_render(jid, req: RenderReq):
                     user_offset_sec = max(-2000, min(2000, int(req.subtitle_offset_ms))) / 1000.0
                 else:
                     user_offset_sec = None
-                use_whisper = stt.WhisperProvider.available() or bool(
-                    settings.get("whisper_karaoke") or settings.get("whisper_fallback")
-                )
+                # Hanya bila diaktifkan di Pengaturan; terpasangnya faster-whisper saja tidak cukup (AUDIT-F07)
+                use_whisper = bool(settings.get("whisper_karaoke") or settings.get("whisper_fallback"))
                 svc = stt.SpeechToTextService(whisper_enabled=use_whisper)
                 words = None
                 if svc.whisper_enabled:
