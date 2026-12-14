@@ -1,12 +1,15 @@
 """Download YouTube, transkrip (caption/Whisper), energi audio, render clip."""
 import hashlib
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import textwrap
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -199,6 +202,51 @@ def _http_get(url, timeout=25):
     req = urllib.request.Request(url, headers=_HTTP_HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace")
+
+
+# ---------- Anti-SSRF untuk URL dari pengguna (AUDIT-F02) ----------
+
+def public_url_error(url) -> str | None:
+    """None bila URL http(s) dan SEMUA alamat hasil resolve-nya publik; selain itu pesan error.
+    Menolak loopback/localhost, IP privat, link-local (169.254.x), CGNAT, multicast, reserved."""
+    try:
+        parts = urllib.parse.urlsplit((url or "").strip())
+        host = parts.hostname
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        return "URL tidak valid."
+    if parts.scheme not in ("http", "https") or not host:
+        return "Hanya link http/https yang didukung."
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except (OSError, UnicodeError):
+        return "Alamat situs tidak ditemukan. Periksa kembali link-nya."
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%", 1)[0])
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if not ip.is_global or ip.is_multicast or ip.is_reserved:
+            return "Alamat internal/jaringan lokal tidak diizinkan. Gunakan link artikel publik."
+    return None
+
+
+class _PublicOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Redirect hanya diikuti bila tujuannya juga alamat publik."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        err = public_url_error(newurl)
+        if err:
+            raise urllib.error.URLError(f"Redirect ditolak: {err}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def open_public_url(url, headers=None, timeout=12):
+    """urlopen yang menolak alamat internal (termasuk lewat redirect). Raise ValueError bila ditolak."""
+    err = public_url_error(url)
+    if err:
+        raise ValueError(err)
+    opener = urllib.request.build_opener(_PublicOnlyRedirect)
+    return opener.open(urllib.request.Request(url, headers=headers or {}), timeout=timeout)
 
 
 def _extract_json_balanced(html, marker):
@@ -2126,8 +2174,7 @@ def _download_asset(url: str, dst_stem: Path, default_ext: str = ".jpg") -> Path
     if not u.startswith("http"):
         return None
     try:
-        req = urllib.request.Request(u, headers={"User-Agent": "ClipKuAI/3.0"})
-        with urllib.request.urlopen(req, timeout=18) as r:
+        with open_public_url(u, headers={"User-Agent": "ClipKuAI/3.0"}, timeout=18) as r:
             ctype = (r.headers.get("Content-Type") or "").lower()
             ext = default_ext
             if "mp4" in ctype or ".mp4" in u.lower():

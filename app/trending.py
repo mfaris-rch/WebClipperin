@@ -85,10 +85,13 @@ def _guess_category(text: str, default_cat: str = "national") -> str:
     return default_cat if default_cat != "all" else "national"
 
 
-def _http_get_text(url: str, timeout: int = 12, headers: dict | None = None) -> str:
+def _http_get_text(url: str, timeout: int = 12, headers: dict | None = None, public_only: bool = False) -> str:
     hdrs = {"User-Agent": pipeline._HTTP_UA, "Accept-Language": "id-ID,id;q=0.9,en;q=0.8"}
     if headers:
         hdrs.update(headers)
+    if public_only:  # URL dari pengguna -> tolak alamat internal (AUDIT-F02)
+        with pipeline.open_public_url(url, headers=hdrs, timeout=timeout) as r:
+            return r.read().decode("utf-8", "replace")
     req = urllib.request.Request(url, headers=hdrs)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace")
@@ -998,7 +1001,7 @@ def extract_article_facts(
 
     if target.startswith("http"):
         try:
-            raw_html = _http_get_text(target, timeout=12)
+            raw_html = _http_get_text(target, timeout=12, public_only=True)
             p = _ArticleParser()
             p.feed(raw_html)
             og_title = html.unescape(p.meta.get("og:title") or p.title_text or "").strip()

@@ -1780,6 +1780,10 @@ def api_trending_footage(req: FootageReq):
 def api_trending_extract_facts(req: ExtractFactsReq):
     if not (req.url or "").strip() and not (req.title or "").strip():
         raise HTTPException(400, "URL atau judul artikel diperlukan.")
+    if (req.url or "").strip():
+        err = pipeline.public_url_error(req.url)
+        if err:
+            raise HTTPException(400, err)
     return trending.extract_article_facts(
         url=req.url,
         fallback_title=req.title,
