@@ -170,14 +170,31 @@ _HTTP_HEADERS = {
 }
 
 
+_PLATFORM_HOSTS = {
+    "youtube": ("youtube.com", "youtu.be"),
+    "tiktok": ("tiktok.com",),
+    "instagram": ("instagram.com", "instagr.am"),
+}
+
+
 def detect_platform(url: str) -> str | None:
-    low = (url or "").strip().lower()
-    if "youtube.com" in low or "youtu.be" in low:
-        return "youtube"
-    if "tiktok.com" in low:
-        return "tiktok"
-    if "instagram.com" in low or "instagr.am" in low:
-        return "instagram"
+    """Platform dari HOST URL yang sebenarnya (bukan substring di mana saja) — AUDIT-F03.
+    Hanya http/https; link tanpa skema (mis. 'youtube.com/shorts/..') dianggap https."""
+    s = (url or "").strip()
+    if not s:
+        return None
+    if "://" not in s:
+        s = "https://" + s.lstrip("/")
+    try:
+        parts = urllib.parse.urlsplit(s)
+        host = (parts.hostname or "").rstrip(".").lower()
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not host:
+        return None
+    for plat, domains in _PLATFORM_HOSTS.items():
+        if any(host == d or host.endswith("." + d) for d in domains):
+            return plat
     return None
 
 

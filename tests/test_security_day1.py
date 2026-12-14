@@ -66,5 +66,39 @@ class TestPublicUrlGuard(unittest.TestCase):
         self.assertIsNone(pipeline._download_asset("http://127.0.0.1:9/x.jpg", pipeline.DATA / "f02_probe"))
 
 
+class TestVideoUrlValidation(unittest.TestCase):
+    """AUDIT-F03: validasi link memeriksa host URL, bukan substring."""
+
+    def test_spoofed_urls_rejected(self):
+        for u in ("http://127.0.0.1:9/?youtube.com", "http://169.254.169.254/latest#tiktok.com",
+                  "file:///C:/Windows/win.ini?youtube.com", "https://youtube.com@127.0.0.1/watch?v=jNQXAC9IVRw",
+                  "https://youtube.com.evil.example/watch?v=jNQXAC9IVRw", "https://notyoutube.com/watch?v=x",
+                  "javascript:alert(1)//youtube.com", "ftp://youtube.com/x",
+                  "https://evil.example/instagram.com/reel/abc", "https://tiktok.com.evil.example/video/1"):
+            url, err = main.valid_video_url(u)
+            self.assertIsNone(url, u)
+            self.assertTrue(err, u)
+
+    def test_real_links_accepted(self):
+        cases = {
+            "https://www.youtube.com/watch?v=jNQXAC9IVRw": "youtube",
+            "https://youtu.be/jNQXAC9IVRw": "youtube",
+            "youtube.com/shorts/jNQXAC9IVRw": "youtube",
+            "https://m.youtube.com/watch?v=jNQXAC9IVRw": "youtube",
+            "https://music.youtube.com/watch?v=jNQXAC9IVRw": "youtube",
+            "  https://YouTube.com/watch?v=jNQXAC9IVRw  ": "youtube",
+            "https://www.tiktok.com/@user/video/7300000000000000000": "tiktok",
+            "https://vm.tiktok.com/ZMabc123/": "tiktok",
+            "https://www.instagram.com/reel/Cabc123/": "instagram",
+            "https://instagr.am/p/Cabc123/": "instagram",
+        }
+        for u, plat in cases.items():
+            url, err = main.valid_video_url(u)
+            self.assertIsNone(err, u)
+            self.assertEqual(pipeline.detect_platform(u), plat, u)
+        self.assertEqual(pipeline._video_id("https://youtu.be/jNQXAC9IVRw"), "jNQXAC9IVRw")
+        self.assertEqual(pipeline._video_id("https://www.tiktok.com/@u/video/123"), "tt_123")
+
+
 if __name__ == "__main__":
     unittest.main()
