@@ -86,6 +86,19 @@ docker compose up --build
 ```
 Lalu buka **http://localhost:8000**. File hasil render dan database tersimpan di `./data`.
 
+Secara default port hanya di-bind ke `127.0.0.1`, jadi aplikasi **hanya bisa dibuka dari komputer ini**.
+ClipKu tidak punya login: siapa pun yang bisa membuka port ini bisa memakai API key, mengubah Pengaturan,
+merender, dan menghapus riwayat. Kalau memang sengaja ingin membukanya ke perangkat lain di jaringan
+lokal (misalnya HP di Wi-Fi yang sama), ubah baris port di `docker-compose.yml`:
+
+```yaml
+    ports:
+      - "8000:8000"          # semua antarmuka (LAN); atau "192.168.1.10:8000:8000" untuk satu IP saja
+```
+
+lalu jalankan ulang `docker compose up -d`. Lakukan ini hanya di jaringan yang kamu percaya (bukan Wi-Fi
+publik), dan kembalikan ke `"127.0.0.1:8000:8000"` setelah selesai.
+
 ### D. Fitur Opsional Tambahan
 - Subtitle karaoke presisi dari audio tanpa caption YouTube: `pip install faster-whisper`
 

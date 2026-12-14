@@ -23,7 +23,7 @@ run.bat                       :: buat .venv, pip install, uvicorn 127.0.0.1:8000
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt opencv-python-headless
 ./run.sh                      # HOST/PORT bisa dioverride lewat env
 # Docker
-docker compose up --build     # PERHATIAN: saat ini publish ke 0.0.0.0:8000 (lihat F01)
+docker compose up --build     # publish ke 127.0.0.1:8000 saja; buka ke LAN hanya sengaja (README §5C)
 ```
 
 - Opsional: `.env` (salin dari `.env.example`) untuk `GEMINI_API_KEY` → FULL AI mode. Tanpa itu = LITE mode.

@@ -1,4 +1,5 @@
 import json
+import re
 import socket
 import threading
 import time
@@ -115,6 +116,14 @@ class TestCleanupAndProjectDelete(unittest.TestCase):
         sh_txt = (Path(__file__).resolve().parent.parent / "run.sh").read_text(encoding="utf-8")
         self.assertIn("127.0.0.1", sh_txt)
         self.assertNotIn("--host 0.0.0.0", sh_txt)
+
+    def test_docker_compose_publishes_localhost_only(self):
+        # AUDIT-F01: port Docker default hanya untuk komputer ini (buka ke LAN harus disengaja)
+        yml = (Path(__file__).resolve().parent.parent / "docker-compose.yml").read_text(encoding="utf-8")
+        ports = re.findall(r'^\s*-\s*"([^"]*:\d+)"\s*$', yml, re.M)
+        self.assertTrue(ports, "baris ports tidak ditemukan")
+        for p in ports:
+            self.assertTrue(p.startswith("127.0.0.1:"), p)
 
 
 if __name__ == "__main__":
