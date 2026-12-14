@@ -9,6 +9,7 @@ Mode operasi:
 import asyncio
 import base64
 import json
+import logging
 import os
 import re
 import time
@@ -36,6 +37,8 @@ UPLOADS_DIR.mkdir(exist_ok=True)
 app = FastAPI(title="ClipKu")
 executor = ThreadPoolExecutor(max_workers=2)
 jobs = {}
+# Kegagalan yang sengaja di-fallback (mis. AI -> mode Lite) tetap dicatat agar bisa dilacak (AUDIT-F13)
+logger = logging.getLogger("clipku.main")
 
 BASE = Path(__file__).resolve().parent.parent
 
@@ -423,7 +426,7 @@ def do_analyze(jid, url):
                     ai_mode = "full"
                     ai_provider = prov
             except Exception:
-                pass  # fallback lite
+                logger.warning("Rerank AI gagal (analisis %s), fallback ke mode Lite", vid, exc_info=True)
 
         setp(jid, 90, "Menyimpan project...")
         if source == "audio+heatmap" and svc.last_note:
@@ -520,7 +523,7 @@ def do_analyze_upload(jid, vid, video_path: Path, title: str):
                     ai_mode = "full"
                     ai_provider = prov
             except Exception:
-                pass  # fallback lite
+                logger.warning("Rerank AI gagal (upload %s), fallback ke mode Lite", vid, exc_info=True)
 
         setp(jid, 92, "Menyimpan project...")
         pid = db.save_project(vid, f"upload://{video_path.name}", info, clips, segments, source)
@@ -1109,7 +1112,7 @@ def do_analyze_demo(jid):
                     clips.sort(key=lambda c: (-c["score"], c["start"]))
                     ai_mode, ai_provider = "full", prov
             except Exception:
-                pass
+                logger.warning("Rerank AI gagal (Mode Demo), fallback ke mode Lite", exc_info=True)
 
         setp(jid, 92, "Menyimpan project demo...")
         pid = db.save_project(vid, f"upload://{mp4.name}", info, clips, segments, "demo-srt")
@@ -1231,7 +1234,8 @@ def api_content(req: ContentReq):
                 data["mode"] = "full"
                 return data
         except Exception:
-            pass
+            logger.warning("Konten AI (judul/hook) gagal untuk project %s, fallback ke mode Lite",
+                           req.project_id, exc_info=True)
     data = analyzer.lite_content(clip, proj["title"])
     data["mode"] = "lite"
     return data

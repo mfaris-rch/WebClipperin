@@ -3,6 +3,7 @@ import hashlib
 import ipaddress
 import json
 import locale
+import logging
 import os
 import re
 import shutil
@@ -58,6 +59,7 @@ _use_system_ca_bundle()
 
 BASE = Path(__file__).resolve().parent.parent
 DATA = config.DATA
+logger = logging.getLogger("clipku.pipeline")
 
 FONTS_DIR = BASE / "fonts"  # font DejaVu dibundel di zip
 
@@ -1942,8 +1944,8 @@ def search_shorts(query: str, max_results: int = 12) -> list[dict]:
     try:
         res = _extract_search_target(f"ytsearch{n_fetch}:{q}", playlistend=n_fetch)
         _parse_search_entries((res or {}).get("entries"), seen, items)
-    except Exception:
-        pass
+    except Exception as e:  # AUDIT-F13
+        logger.warning("Pencarian Shorts (ytsearch) gagal untuk %r: %s: %s", q, type(e).__name__, e)
 
     # 2) Filter durasi pendek YouTube (<4 menit) bila hasil Short <=60s masih kurang
     short_cnt = sum(1 for x in items if x["duration"] <= 60)
@@ -1954,8 +1956,8 @@ def search_shorts(query: str, max_results: int = 12) -> list[dict]:
                 url = f"https://www.youtube.com/results?search_query={q_enc}&sp={sp}"
                 res = _extract_search_target(url, playlistend=25)
                 _parse_search_entries((res or {}).get("entries"), seen, items)
-            except Exception:
-                pass
+            except Exception as e:  # AUDIT-F13
+                logger.warning("Pencarian Shorts (filter %s) gagal untuk %r: %s: %s", sp, q, type(e).__name__, e)
             if sum(1 for x in items if x["duration"] <= 60) >= min(n, 8) and len(items) >= n:
                 break
 

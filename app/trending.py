@@ -3,6 +3,7 @@ import email.utils
 import html
 from html.parser import HTMLParser
 import json
+import logging
 import os
 import re
 import time
@@ -12,6 +13,8 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 
 from . import ai, config, pipeline
+
+logger = logging.getLogger("clipku.trending")
 
 _TREND_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
 _TREND_CACHE_TTL = 3600  # 1 jam per kombinasi country + category
@@ -289,8 +292,9 @@ def _fetch_youtube_viral_videos(country: str, category: str) -> tuple[list[dict]
                 })
             if videos:
                 return videos, "YouTube API v3 (Resmi)"
-        except Exception:
-            pass
+        except Exception as e:  # AUDIT-F13: jangan diam-diam pindah ke fallback yt-dlp
+            logger.warning("YouTube Data API gagal (%s: %s), pakai fallback yt-dlp",
+                           type(e).__name__, str(e).replace(yt_key, "***"))  # API key tidak boleh masuk log
 
     # Fallback otomatis via yt-dlp: gabungkan video reguler + Shorts viral
     q_map = _YT_QUERY_MAP.get(category) or _YT_QUERY_MAP["all"]
@@ -1039,8 +1043,8 @@ def extract_article_facts(
                 facts = [summary[:200]]
                 verified = True
                 status_label = f"Ringkasan metadata dari {media_name or 'artikel sumber'}"
-        except Exception:
-            pass
+        except Exception as e:  # AUDIT-F13
+            logger.warning("Ekstrak fakta artikel gagal untuk %s (%s: %s)", target[:120], type(e).__name__, e)
 
     src_label = f"Sumber: {media_name or 'Media Publik'}, {date_str}"
     return {
