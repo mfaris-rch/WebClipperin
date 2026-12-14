@@ -18,6 +18,11 @@ class TestDataIsolation(unittest.TestCase):
                   main.UPLOADS_DIR.parent):
             self.assertEqual(Path(p).resolve(), tmp, p)
 
+    def test_real_credentials_from_dotenv_not_used(self):
+        self.assertFalse(config.ai_configured())
+        self.assertFalse(config.youtube_api_configured())
+        self.assertEqual(config.gemini_api_key(), "")
+
     def test_every_test_module_imports_isolation_before_app(self):
         for f in sorted(Path(__file__).parent.glob("test_*.py")):
             src = f.read_text(encoding="utf-8")

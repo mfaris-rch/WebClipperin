@@ -30,6 +30,15 @@ def _cleanup(path):
     shutil.rmtree(path, ignore_errors=True)
 
 
+# Kredensial dari .env tidak boleh terpakai saat test (kuota/biaya API & data terkirim keluar).
+# load_dotenv() tidak menimpa env yang sudah ada, jadi nilai kosong di sini menetralkan .env.
+CREDENTIAL_VARS = (
+    "GEMINI_API_KEY", "AI_API_KEY", "YOUTUBE_API_KEY", "X_BEARER_TOKEN", "TWITTER_BEARER_TOKEN",
+    "PEXELS_API_KEY", "PIXABAY_API_KEY", "GOOGLE_CSE_KEY", "GOOGLE_CSE_CX",
+)
+for _k in CREDENTIAL_VARS:
+    os.environ[_k] = ""
+
 if "app.config" in sys.modules:
     if Path(sys.modules["app.config"].DATA).resolve() == REAL_DATA:
         _fail("Modul app sudah ter-import dengan data/ asli sebelum tests._isolation.")
