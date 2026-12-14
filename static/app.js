@@ -142,13 +142,60 @@ function fmtDur(sec) {
   return m + " mnt " + s + " dtk";
 }
 
+// Pesan error API yang bisa dibaca manusia untuk semua bentuk respons (AUDIT-F11)
+const HTTP_STATUS_MSG = {
+  400: "Permintaan tidak valid.",
+  404: "Data tidak ditemukan (mungkin sudah dihapus atau server baru di-restart).",
+  405: "Aksi ini tidak didukung server.",
+  413: "File terlalu besar.",
+  422: "Data yang dikirim tidak valid.",
+  429: "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi.",
+  500: "Terjadi kesalahan di server ClipKu. Coba lagi; bila terulang, lihat pesan di jendela server (run.bat).",
+  502: "Server ClipKu tidak bisa dihubungi lewat proxy. Coba lagi sebentar lagi.",
+  503: "Server ClipKu sedang sibuk atau belum siap. Coba lagi sebentar lagi.",
+};
+const PYDANTIC_MSG = {
+  missing: "wajib diisi",
+  int_parsing: "harus berupa angka bulat", int_type: "harus berupa angka bulat",
+  float_parsing: "harus berupa angka", float_type: "harus berupa angka",
+  bool_parsing: "harus berupa ya/tidak", bool_type: "harus berupa ya/tidak",
+  string_type: "harus berupa teks", string_too_long: "terlalu panjang", string_too_short: "terlalu pendek",
+  json_invalid: "format datanya tidak valid", literal_error: "pilihannya tidak dikenal", enum: "pilihannya tidak dikenal",
+  less_than_equal: "terlalu besar", greater_than_equal: "terlalu kecil",
+  list_type: "harus berupa daftar", dict_type: "harus berupa objek", model_attributes_type: "harus berupa objek",
+};
+// Frasa bawaan server (bahasa Inggris) diganti pesan berdasarkan status HTTP.
+const HTTP_GENERIC_DETAIL = ["Not Found", "Method Not Allowed", "Internal Server Error", "Bad Request", "Unprocessable Entity"];
+
+function apiErrorMessage(j, status) {
+  const d = j && j.detail;
+  if (typeof d === "string" && d.trim() && !HTTP_GENERIC_DETAIL.includes(d.trim())) return d;
+  if (Array.isArray(d) && d.length) {  // error validasi FastAPI (422): list objek {loc, msg, type}
+    const parts = d.slice(0, 3).map(x => {
+      const loc = (x && Array.isArray(x.loc) ? x.loc : [])
+        .filter(p => typeof p === "string" && !["body", "query", "path"].includes(p));
+      return (loc.length ? loc.join(".") + " " : "") + (PYDANTIC_MSG[x && x.type] || "nilainya tidak valid");
+    });
+    return "Data yang dikirim tidak valid: " + parts.join("; ") + (d.length > 3 ? "; dan lainnya" : "") + ".";
+  }
+  if (d && typeof d === "object" && typeof (d.message || d.msg) === "string" && (d.message || d.msg).trim()) {
+    return d.message || d.msg;
+  }
+  return (HTTP_STATUS_MSG[status] || (status >= 500 ? HTTP_STATUS_MSG[500] : "Permintaan gagal.")) + " (HTTP " + status + ")";
+}
+
 async function api(method, path, body) {
-  const r = await fetch(path, {
-    method, headers: { "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let r;
+  try {
+    r = await fetch(path, {
+      method, headers: { "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error("Tidak bisa terhubung ke server ClipKu. Pastikan server (jendela run.bat) masih berjalan, lalu coba lagi.");
+  }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.detail || ("HTTP " + r.status));
+  if (!r.ok) throw new Error(apiErrorMessage(j, r.status));
   return j;
 }
 
@@ -415,7 +462,7 @@ function uploadWithProgress(fd, barEl, msgEl) {
       let j = {};
       try { j = JSON.parse(xhr.responseText || "{}"); } catch {}
       if (xhr.status >= 200 && xhr.status < 300) resolve(j);
-      else reject(new Error(j.detail || ("HTTP " + xhr.status)));
+      else reject(new Error(apiErrorMessage(j, xhr.status)));
     };
     xhr.onerror = () => reject(new Error("Upload gagal (koneksi terputus)."));
     xhr.send(fd);
@@ -2533,7 +2580,7 @@ $("ov-file").onchange = async () => {
       ovObj.file_id = j.file_id;
       $("ov-upload-msg").textContent = "Overlay siap: " + f.name;
     } else {
-      $("ov-upload-msg").textContent = j.detail || "Preview lokal aktif.";
+      $("ov-upload-msg").textContent = r.ok ? "Preview lokal aktif." : apiErrorMessage(j, r.status);
     }
   } catch {
     $("ov-upload-msg").textContent = "Preview lokal aktif.";
@@ -3560,7 +3607,7 @@ $("alb-vis-file").onchange = async () => {
     fd.append("file", f);
     const r = await fetch("/api/album/visual", { method: "POST", body: fd });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.detail || ("HTTP " + r.status));
+    if (!r.ok) throw new Error(apiErrorMessage(j, r.status));
     albState.visFileId = j.file_id;
     albState.visFileName = f.name;
     $("alb-vis-status").textContent = "Siap: " + f.name + (j.duration > 0 ? " (" + fmtMMSS(j.duration) + ")" : " (gambar cover)");
@@ -3648,7 +3695,7 @@ $("alb-audio-files").onchange = async () => {
       fd.append("file", f);
       const r = await fetch("/api/album/audio", { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.detail || ("HTTP " + r.status));
+      if (!r.ok) throw new Error(apiErrorMessage(j, r.status));
       albState.tracks.push({ audio_id: j.audio_id, title: j.title, duration: j.duration });
       renderAlbTracks();
     } catch (e) {
@@ -4292,7 +4339,7 @@ $("btn-fv-add-scr").onclick = async () => {
     fd.append("source_label", lbl);
     const r = await fetch("/api/trending/screenshot", { method: "POST", body: fd });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.detail || ("HTTP " + r.status));
+    if (!r.ok) throw new Error(apiErrorMessage(j, r.status));
     fvState.segments.push({
       type: "screenshot",
       text: ($("fv-title").value || "").trim() || "Bukti Sumber Berita",
