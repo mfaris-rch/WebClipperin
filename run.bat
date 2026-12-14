@@ -52,6 +52,30 @@ if errorlevel 1 (
   exit /b 1
 )
 
+REM Smart Crop aktif default dan butuh OpenCV. Gagal install = peringatan, bukan diam.
+.venv\Scripts\python -c "import cv2" >nul 2>&1
+if not errorlevel 1 goto :cv2ok
+echo.
+echo Menginstall OpenCV untuk Smart Crop - hanya sekali saja...
+.venv\Scripts\python -m pip install -q opencv-python-headless
+if not errorlevel 1 goto :cv2ok
+echo.
+echo [PERINGATAN] OpenCV gagal diinstall, jadi Smart Crop - kamera mengikuti
+echo wajah/pembicara - TIDAK AKTIF. Video tetap di-crop, tapi selalu ke tengah.
+echo Cara memperbaiki: periksa koneksi internet, tutup jendela ini, lalu
+echo double-click lagi run.bat. Atau jalankan manual:
+echo   .venv\Scripts\python -m pip install opencv-python-headless
+:cv2ok
+
+where ffmpeg >nul 2>&1
+if not errorlevel 1 goto :ffok
+echo.
+echo [PERINGATAN] FFmpeg tidak ditemukan di PATH. Analisis dan render video
+echo TIDAK akan berhasil sampai FFmpeg terpasang. Cara memasang:
+echo   1. Buka cmd lalu ketik: winget install Gyan.FFmpeg
+echo   2. Tutup jendela ini, buka cmd BARU, lalu double-click lagi run.bat
+:ffok
+
 echo.
 echo ============================================================
 echo  ClipKu jalan! Buka di browser:  http://localhost:8000
