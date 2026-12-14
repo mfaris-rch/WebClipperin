@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from fastapi import HTTPException, UploadFile  # noqa: E402
+from tests import _isolation  # noqa: E402,F401  (AUDIT-F05: wajib sebelum import app)
 from app import db, main, pipeline  # noqa: E402
 
 

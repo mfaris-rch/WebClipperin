@@ -37,9 +37,10 @@ docker compose up --build     # PERHATIAN: saat ini publish ke 0.0.0.0:8000 (lih
 .venv\Scripts\python eval/run_eval.py          # LITE; harus: Top-3 95.0%, IoU 0.843
 ```
 
-**⚠️ Test saat ini menulis ke `data/` asli dan `test_cleanup_and_delete` menjalankan `/api/cleanup`
-(menghapus file cache yang tidak direferensikan project) — temuan F05.** Sampai F05 diperbaiki, jalankan
-test di salinan bersih: `git archive HEAD` → ekstrak ke folder lain → jalankan dari sana.
+Test terisolasi (AUDIT-F05): `tests/_isolation.py` mengarahkan `CLIPKU_DATA_DIR` ke folder temp
+(berisi salinan `data/eval.json`) dan menghapusnya saat selesai, jadi aman dijalankan di repo asli.
+**Setiap file test baru wajib** `from tests import _isolation` sebelum `from app import ...`
+(dijaga oleh `tests/test_isolation.py`).
 
 ## Struktur folder
 
@@ -85,7 +86,9 @@ Alur inti: `POST /api/analyze` → job `do_analyze` → `db.save_project` → `P
 - **DB:** perubahan skema hanya aditif lewat `ALTER TABLE ... ADD COLUMN` di `db.init_db()`.
 - **Frontend:** `$()` = `getElementById`; semua data server yang masuk `innerHTML` **wajib** lewat `esc()`;
   panggilan API lewat `api(method, path, body)`; progress job lewat `pollJob(...)`. Tidak ada framework/bundler.
-- **Test:** gaya `unittest`, file `tests/test_*.py`, menambahkan root repo ke `sys.path`.
+- **Test:** gaya `unittest`, file `tests/test_*.py`, menambahkan root repo ke `sys.path`, lalu
+  `from tests import _isolation` sebelum import `app`.
+- **Path data:** hanya lewat `config.DATA` (alias `pipeline.DATA`); jangan menghitung `BASE / "data"` sendiri.
 
 ## Jangan diubah / jangan dilakukan
 
@@ -93,7 +96,7 @@ Alur inti: `POST /api/analyze` → job `do_analyze` → `db.save_project` → `P
   `data/cookies.txt`, atau API key apa pun.** Untuk uji, pakai key/cookie dummy di salinan repo.
 - Jangan mengirim API key ke frontend: `/api/settings` harus tetap mengembalikan `youtube_api_key: ""`.
 - Jangan menghapus atau mengosongkan `data/` milik pemilik repo (berisi ±3,6 GB cache & riwayat).
-  Jangan memanggil `/api/cleanup` atau menjalankan test terhadap `data/` asli (F05).
+  Jangan memanggil `/api/cleanup` terhadap `data/` asli; test hanya lewat `tests/_isolation.py`.
 - Jangan mengubah path/shape endpoint `/api/*` yang dipakai `static/app.js` tanpa mengubah keduanya sekaligus.
 - Jangan mengubah formula skor (`0.40 LLM + 0.25 heatmap + 0.20 audio + 0.15 hook`), `eval/dataset.json`,
   atau `data/eval.json` — angka README bergantung padanya. Bila logika `analyzer.find_clips` tersentuh,

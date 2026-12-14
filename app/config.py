@@ -10,8 +10,10 @@ import subprocess
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
-DATA = BASE / "data"
-DATA.mkdir(exist_ok=True)
+# Satu-satunya sumber path folder data (dipakai juga oleh db & pipeline).
+# CLIPKU_DATA_DIR hanya untuk mengisolasi test suite dari data/ asli (AUDIT-F05).
+DATA = Path(os.environ.get("CLIPKU_DATA_DIR") or (BASE / "data")).resolve()
+DATA.mkdir(parents=True, exist_ok=True)
 SETTINGS_PATH = DATA / "settings.json"
 
 DEFAULT_SETTINGS = {

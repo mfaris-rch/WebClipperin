@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 import yt_dlp
 
+from . import config
+
 
 def _fix_proxy_env():
     """httpx (dipakai huggingface_hub) gagal parse entri IPv6 bracket
@@ -53,8 +55,7 @@ _fix_proxy_env()
 _use_system_ca_bundle()
 
 BASE = Path(__file__).resolve().parent.parent
-DATA = BASE / "data"
-DATA.mkdir(exist_ok=True)
+DATA = config.DATA
 
 FONTS_DIR = BASE / "fonts"  # font DejaVu dibundel di zip
 

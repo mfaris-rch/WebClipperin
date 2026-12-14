@@ -3,11 +3,9 @@ import json
 import sqlite3
 import time
 import uuid
-from pathlib import Path
 
-BASE = Path(__file__).resolve().parent.parent
-DATA = BASE / "data"
-DATA.mkdir(exist_ok=True)
+from .config import DATA
+
 DB_PATH = DATA / "clipku.db"
 
 

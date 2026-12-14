@@ -10,6 +10,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from tests import _isolation  # noqa: E402,F401  (AUDIT-F05: wajib sebelum import app)
 from app import ai, analyzer, config  # noqa: E402
 
 

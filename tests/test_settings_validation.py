@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tests import _isolation  # noqa: E402,F401  (AUDIT-F05: wajib sebelum import app)
 from app import config
 
 
