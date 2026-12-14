@@ -4,3 +4,9 @@ __pycache__/
 *.pyc
 data/*
 !data/eval.json
+
+# Rahasia runtime: dijaga eksplisit, tidak hanya lewat data/*
+data/settings.json
+data/cookies.txt
+/settings.json
+**/cookies.txt
