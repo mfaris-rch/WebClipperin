@@ -604,6 +604,8 @@ def do_render(jid, req: RenderReq):
                 src_offset = 0.0
 
         suffix = fmt.replace(":", "x")
+        # Stem unik per render: MP4 + .srt + .ass milik render ini tidak pernah menimpa render lain (AUDIT-F04)
+        out_stem = f"{vid}_{clip_tag}_{int(s)}s_{suffix}_{uuid.uuid4().hex[:6]}"
         tl_data = req.timeline or req.timeline_state
         tl_segs = (tl_data or {}).get("video_segments") or []
         tl_ovs = (tl_data or {}).get("overlays") or []
@@ -652,7 +654,7 @@ def do_render(jid, req: RenderReq):
                         nle_words.append((tl_cursor + (ws0 - orig_s), tl_cursor + (we0 - orig_s), wtxt))
                     tl_cursor += (sg["end"] - sg["start"])
                 if nle_words:
-                    base = f"{vid}_{clip_tag}_{suffix}_nle"
+                    base = f"{out_stem}_nle"
                     ass_path = str(pipeline.DATA / f"{base}.ass")
                     subtitles.build(ass_path, style=req.subtitle_style,
                                     size=req.subtitle_size, position=req.subtitle_position,
@@ -663,7 +665,7 @@ def do_render(jid, req: RenderReq):
 
             split = req.split if req.split in ("left", "right", "podcast") else None
             do_music = req.music if req.music is not None else bool(settings.get("music"))
-            out = pipeline.DATA / f"{vid}_{clip_tag}_nle_{uuid.uuid4().hex[:6]}_{suffix}.mp4"
+            out = pipeline.DATA / f"{out_stem}_nle.mp4"
             nle_res = pipeline.render_nle_timeline(
                 video_path=mp4, out_path=out,
                 video_segments=norm_segs, overlays=resolved_ovs, text_layers=tl_txts,
@@ -752,7 +754,7 @@ def do_render(jid, req: RenderReq):
 
                 hcolor = req.highlight_color if req.highlight_color in subtitles.HIGHLIGHT_COLORS else "yellow"
                 preset = req.social_preset if req.social_preset in subtitles.SOCIAL_PRESETS else "shorts"
-                base = f"{vid}_{clip_tag}_{suffix}"
+                base = out_stem
                 if words:
                     # word timestamps berasal langsung dari audio klip final (offset 0.00 dtk)
                     offset_sec = user_offset_sec if user_offset_sec is not None else 0.0
@@ -796,7 +798,7 @@ def do_render(jid, req: RenderReq):
                     setp(jid, 45, "Smart crop dilewati (opencv belum diinstall)...")
 
             setp(jid, 60, f"Merender clip {fmt}...")
-            out = pipeline.DATA / f"{vid}_{clip_tag}_{int(s)}s_{suffix}.mp4"
+            out = pipeline.DATA / f"{out_stem}.mp4"
             do_music = req.music if req.music is not None else bool(settings.get("music"))
             # watermark gambar: decode base64 -> simpan di data/watermarks/
             wm_path = None
@@ -2000,16 +2002,19 @@ def api_delete_render(rid: str):
     row = db.get_render(rid)
     if not row:
         raise HTTPException(404, "Render tidak ditemukan.")
-    fname = row.get("file") or ""
-    if fname:
-        p = (pipeline.DATA / fname).resolve()
-        if str(p).startswith(str(pipeline.DATA.resolve())) and p.exists():
-            p.unlink(missing_ok=True)
     db.delete_render(rid)
+    fname = Path(row.get("file") or "").name
+    # Riwayat lama bisa berbagi satu file (nama deterministik sebelum AUDIT-F04):
+    # file hanya dihapus bila tidak ada entri render lain yang masih memakainya.
+    if fname and fname not in db.list_active_refs()[1]:
+        stem = Path(fname).stem
+        for n in (fname, f"{stem}.srt", f"{stem}.ass", f"{stem}_tracklist.txt"):
+            _safe_unlink_in_data(pipeline.DATA / n)
     return {"ok": True}
 
 
-# Subtitle hasil render: {vid}_{clipN|manual}_{9x16|1x1|16x9}[_nle].{srt|ass} (lihat do_render)
+# Subtitle render LAMA (sebelum AUDIT-F04): {vid}_{clipN|manual}_{9x16|1x1|16x9}[_nle].{srt|ass}.
+# Render baru menamai subtitle sama dengan stem MP4-nya ({stem}.srt / {stem}.ass).
 _RENDER_SUB_RE = re.compile(r"^(?P<vid>.+)_(?:clip\d+|manual)_(?:9x16|1x1|16x9)(?:_nle)?\.(?:srt|ass)$")
 
 
@@ -2021,6 +2026,8 @@ def _is_render_output(name: str) -> bool:
         return True
     if name.endswith("_tracklist.txt"):
         return name[: -len("_tracklist.txt")] + ".mp4" in render_files
+    if Path(name).suffix in (".srt", ".ass") and Path(name).stem + ".mp4" in render_files:
+        return True
     if f"/api/download/{name}" in thumbs:
         return True
     m = _RENDER_SUB_RE.match(name)
@@ -2098,7 +2105,10 @@ def api_delete_project(pid: str):
         raise HTTPException(404, "Project tidak ditemukan.")
 
     deleted = 0
+    still_used = db.list_active_refs()[1]  # file render lama yang juga dipakai project lain (AUDIT-F04)
     for rf in info.get("render_files") or []:
+        if Path(rf).name in still_used:
+            continue
         p = pipeline.DATA / Path(rf).name
         if _safe_unlink_in_data(p):
             deleted += 1
