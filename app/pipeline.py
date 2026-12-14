@@ -2,12 +2,14 @@
 import hashlib
 import ipaddress
 import json
+import locale
 import os
 import re
 import shutil
 import socket
 import subprocess
 import textwrap
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -60,8 +62,62 @@ DATA = config.DATA
 FONTS_DIR = BASE / "fonts"  # font DejaVu dibundel di zip
 
 
-def sh(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True)
+# ffmpeg menulis statistik (frame=/time=) ke stderr kira-kira tiap 0,5 dtk selama bekerja.
+# Bila proses sama sekali diam selama ini, dianggap macet lalu dihentikan (AUDIT-F08).
+FFMPEG_STALL_SEC = 180
+_FF_TIME_RE = re.compile(rb"time=\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)")
+
+
+def sh(cmd, progress_cb=None):
+    """Jalankan perintah (list argumen, tanpa shell). Proses yang diam lebih dari FFMPEG_STALL_SEC
+    dihentikan dengan error yang jelas. progress_cb(detik) dipanggil dari `time=` di output ffmpeg."""
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    bufs = {"out": [], "err": []}
+    last = [time.monotonic()]
+
+    def pump(stream, key):
+        while True:
+            chunk = stream.read1(65536)
+            if not chunk:
+                break
+            bufs[key].append(chunk)
+            last[0] = time.monotonic()
+            if key == "err" and progress_cb:
+                hits = _FF_TIME_RE.findall(chunk)
+                if hits:
+                    h, m, s = hits[-1]
+                    try:
+                        progress_cb(int(h) * 3600 + int(m) * 60 + float(s))
+                    except Exception:
+                        pass
+
+    pumps = [threading.Thread(target=pump, args=(proc.stdout, "out"), daemon=True),
+             threading.Thread(target=pump, args=(proc.stderr, "err"), daemon=True)]
+    for t in pumps:
+        t.start()
+    stalled = False
+    try:
+        while proc.poll() is None:
+            if time.monotonic() - last[0] > FFMPEG_STALL_SEC:
+                stalled = True
+                proc.kill()
+                proc.wait()
+                break
+            time.sleep(0.2)
+        for t in pumps:
+            t.join(5 if stalled else None)
+    finally:
+        proc.stdout.close()
+        proc.stderr.close()
+    if stalled:
+        raise RuntimeError(
+            f"{Path(str(cmd[0])).name} tidak merespons selama {int(FFMPEG_STALL_SEC)} detik (macet) "
+            "sehingga prosesnya dihentikan. Coba ulangi; bila terulang, cek file video sumber "
+            "atau koneksi internet.")
+    enc = locale.getpreferredencoding(False)
+    r = subprocess.CompletedProcess(cmd, proc.returncode,
+                                    b"".join(bufs["out"]).decode(enc, "replace"),
+                                    b"".join(bufs["err"]).decode(enc, "replace"))
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout)[-2000:])
     return r
@@ -1668,8 +1724,8 @@ def render_clip(video_path, start, end, out_path, format="9:16",
                 crop_position="center", ass_path=None,
                 smart_x=None, smart_timeline=None, music=False, split=None, bg_blur=False,
                 watermark_text=None, watermark_pos="top-right",
-                watermark_image=None):
-    """Render clip vertikal/persegi/landscape.
+                watermark_image=None, progress_cb=None):
+    """Render clip vertikal/persegi/landscape. progress_cb(persen 0-99) opsional.
     Jika video_path sudah dipotong akurat (start==0.0), setpts=PTS-STARTPTS menjaga
     subtitle & audio terkunci tepat dari 0.00 detik."""
     if format not in FORMATS:
@@ -1750,7 +1806,14 @@ def render_clip(video_path, start, end, out_path, format="9:16",
                     "-map", vmap, "-map", "0:a?"] + vcode + acode + [str(out_path)]
     else:
         cmd += ["-vf", vf] + vcode + acode + [str(out_path)]
-    sh(cmd)
+    best = [0]
+
+    def _on_time(t):  # `time=` ffmpeg kadang mundur sedikit; progress hanya boleh naik
+        p = min(99, int(100 * t / dur))
+        if p > best[0]:
+            best[0] = p
+            progress_cb(p)
+    sh(cmd, progress_cb=_on_time if progress_cb else None)
     return out_path
 
 

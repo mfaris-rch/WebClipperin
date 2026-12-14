@@ -810,7 +810,9 @@ def do_render(jid, req: RenderReq):
                                  split=split, bg_blur=bool(req.bg_blur),
                                  watermark_text=req.watermark_text or None,
                                  watermark_pos=req.watermark_pos,
-                                 watermark_image=wm_path)
+                                 watermark_image=wm_path,
+                                 progress_cb=lambda p: setp(jid, 60 + int(p * 0.38),
+                                                            f"Merender clip {fmt}... {p}%"))
         finally:
             for tf in temp_files:
                 try:
