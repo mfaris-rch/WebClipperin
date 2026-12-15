@@ -192,9 +192,9 @@ preset TikTok, Smart Crop aktif) di salinan data uji. Podcast juga dirender deng
 - Freeze yang terdeteksi `freezedetect` di hasil render ikut turun (podcast 63 → 6 rentang, berita 27 → 0), karena
   bingkai tidak lagi berisi dinding atau pendengar yang diam.
 
-**Batasan yang masih ada:**
+**Batasan yang masih ada** (saat R1; status terbaru di R4 di bawah):
 - **Tanpa detektor wajah di OpenCV 5.** Posisi ditebak dari gerak kepala, bukan wajah. Ini terbukti pada 3 klip ini
-  saja, bukan jaminan untuk semua video.
+  saja, bukan jaminan untuk semua video. Sejak R4, model YuNet dibundel.
 - **Dua orang berdekatan dalam satu bidikan** (podcast detik 26–28): crop jatuh di antara keduanya.
 - **Posisi statis per bidikan.** Bila pembicara bergeser di tengah bidikan panjang (berita detik 39–41), kepala bisa
   mendekati tepi.
@@ -250,12 +250,89 @@ gerak), dan `freezedetect`.
 **Batasan:** lebar baris memakai perkiraan lebar huruf DejaVu Sans. Di uji ukuran S/M/L, tinta teks berada di
 x=184–892 dari 1080, di dalam margin 72 px.
 
+## R4. Deteksi wajah YuNet (2026-12-15)
+
+Keputusan pemilik repo: deteksi wajah dihidupkan lagi dengan model YuNet, **bukan** dengan pin OpenCV di bawah 5.
+
+**Model** (dibundel di `app/models/`, ikut git dan Docker; rincian di `app/models/README.md`):
+- `face_detection_yunet_2023mar.onnx`, 232.589 byte.
+- SHA-256 `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`. Cocok dengan pointer Git LFS di
+  repo resmi `opencv/opencv_zoo` (`models/face_detection_yunet/`), diunduh dari `media.githubusercontent.com` milik
+  repo itu.
+- Lisensi MIT, Copyright (c) 2020 Shiqi Yu, salinannya di `app/models/LICENSE-face_detection_yunet`.
+
+**Cara pakai di Smart Crop** (`app/pipeline.py`):
+- Urutan bukti tetap: wajah → badan → gerak kepala → saliency → tengah. YuNet mengisi tingkat "wajah", yang sejak
+  OpenCV 5 kosong.
+- Wajah dipakai bila skornya ≥ 0,6 dan lebarnya ≥ 4,5% lebar frame. Wajah penonton yang kecil dibuang.
+- **Wajah terdeteksi belum tentu pembicara.** Wajah dilewati bila gerak kepala di kepala lain ≥ 2× lebih padat
+  dan berjarak ≥ 1 lebar wajah. Aturan ini dibuat untuk klip berita, lihat di bawah.
+- Model hilang, rusak, atau OpenCV tanpa `FaceDetectorYN`: satu peringatan di log, lalu rantai lama jalan tanpa error.
+- Log mencatat siapa yang menentukan posisi:
+  - `alasan=wajah YuNet (12 deteksi)` per segmen;
+  - ringkasan `YuNet menentukan posisi di 16/16 segmen`.
+- `duo_detected` kini hanya dihitung dari sampel yang berisi dua wajah berjauhan. Aturan lama ("ada wajah di kiri
+  dan di kanan, kapan saja") ikut terpicu oleh foto di slide TED begitu ada detektor wajah.
+
+**Bukti** pada 3 klip yang sama, dirender lewat `main.do_render` dengan payload yang sama seperti R1–R3.
+Pembanding: render v3.0.1 (tanpa detektor wajah). Contact sheet 1 fps sebelum/sesudah diperiksa per detik.
+
+| Klip | YuNet menentukan | Sebelum (v3.0.1) | Sesudah (YuNet) | Vonis |
+|---|---|---|---|---|
+| Podcast #1 | 16/16 segmen | pembicara di bingkai kecuali detik 27–28 | pembicara di bingkai di semua detik | lebih baik |
+| TED #7 | 6/7 segmen (bidikan penonton: gerak kepala) | kepala utuh; slide memakai saliency | kepala utuh; bingkai bidikan pembicara bergeser ≤ 0,02 | sama |
+| Berita #3 | 0/1 segmen (wajah dilewati) | x=0,488 | x=0,488, identik | sama |
+
+- **Podcast detik 26–28 (dua orang berdekatan):** **lebih baik.**
+  - Sebelum: x=0,460, bingkai terbelah di antara dua orang.
+  - Sesudah: x=0,571, satu wajah utuh (pria berkacamata) dan mulutnya terlihat bergerak.
+  - Pemilihan orangnya masih tipis: gerak kepala 54 vs 38. Tidak ada diarisasi suara, jadi ini belum jaminan
+    pembicara yang benar.
+- **Berita detik 39–41 (pembicara bergeser):** **sama, belum membaik.**
+  - YuNet di klip ini hanya menemukan wajah **pendengar** di x=0,36 (181 deteksi). Wajah pembicara (kacamata,
+    mikrofon di depan mulut, sering menoleh) tidak terdeteksi.
+  - Tanpa aturan "gerak kepala ≥ 2× di kepala lain", hasilnya justru lebih buruk: bingkai menempel pada pendengar
+    sepanjang 47 dtk.
+  - Dengan aturan itu, wajah dilewati dan posisi kembali ke gerak kepala (x=0,488), sama dengan v3.0.1.
+  - Kepala di detik 39–41 tetap mendekati tepi, karena posisi masih statis per bidikan.
+- **Podcast detik 0,0–0,5:** bidikan pendek ini kini digabung dengan bidikan berikutnya (x=0,570, sebelumnya
+  0,487). Wajah tetap utuh tetapi agak ke kiri selama setengah detik.
+- **TED detik 41–42 (slide foto penuh):** sebelumnya foto wanita (saliency), sekarang foto pria (YuNet). Pembicara
+  tidak ada di frame itu, jadi keduanya sama-sama netral.
+
+**Tidak berubah** (sebelum = sesudah, ketiga klip):
+- Durasi: 41,943 / 42,543 / 46,823 dtk.
+- Jumlah frame: 1048 / 1063 / 1170.
+- CFR 25/1, jarak PTS 0,04 rata, dan 0 frame identik berurutan.
+- MD5 audio PCM identik, jadi sinkron audio-video tidak berubah.
+
+**Biaya:** analisis Smart Crop naik dari 0,9–1,3 dtk ke 1,4–1,8 dtk per klip ±42 dtk (diukur 2 putaran pada input
+yang sama). YuNet sendiri 2,9 ms per frame analisis 480 px.
+
+**Test** (`tests/test_yunet_bundle.py`):
+- hash dan ukuran model sama dengan sumber resmi;
+- model di-track git sebagai biner dan tidak di-ignore;
+- model termuat;
+- model hilang/rusak atau OpenCV tanpa `FaceDetectorYN` → `None`, Smart Crop tetap jalan;
+- log mencatat YuNet;
+- wajah pendengar dilewati.
+
+Suite penuh 151/151 OK. Eval LITE tetap Top-3 95,0% / IoU 0,843, dan `data/eval.json` tidak berubah.
+
+**Batasan:**
+- Terbukti pada 3 klip ini saja.
+- Smart Crop **belum sembuh total**:
+  - pembicara yang bergeser di tengah bidikan panjang (berita 39–41) masih bisa mendekati tepi;
+  - YuNet bisa gagal mendeteksi wajah berkacamata atau tertutup mikrofon;
+  - pemilihan pembicara di antara dua wajah masih dari gerak kepala, bukan suara.
+- Ambang aturan "wajah bukan pembicara" (2× dan 1 lebar wajah) disetel dari 3 klip ini.
+
 ## Yang masih terbuka
 
-- **Smart Crop di OpenCV 5 tanpa detektor wajah.**
-  - Posisi ditebak dari gerak.
-  - Dua orang berdekatan dan pembicara yang bergeser di tengah bidikan masih bisa meleset (R1).
-  - Usulan pin `opencv-python-headless<5` atau model YuNet menunggu persetujuan.
+- **Smart Crop.** YuNet aktif sejak R4, tetapi:
+  - pembicara yang bergeser di tengah bidikan panjang masih bisa mendekati tepi (berita 39–41);
+  - wajah pembicara yang tidak terdeteksi YuNet (kacamata + mikrofon) jatuh ke gerak kepala;
+  - pembicara di antara dua orang dipilih dari gerak kepala, belum dari suara.
 - **Promo dan iklan di mode LITE** masih bisa jadi klip teratas.
 - **Cache caption lama tetap dipakai.** Project yang dulu sudah menyimpan `<id>.cap.id.*` untuk video berbahasa
   Inggris akan memakai file itu lagi. Perbaikan bahasa hanya berlaku untuk video yang belum punya cache caption.

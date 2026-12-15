@@ -39,7 +39,7 @@ menjawab 503): [`04-fallback-lite.png`](docs/screenshots/04-fallback-lite.png).
 - **Input:** link YouTube / TikTok / Instagram, upload MP4/MOV (maks 2 GB, bisa dengan `.srt`/`.vtt`), atau Mode Demo 1-klik.
 - **Rekomendasi klip** dengan skor 4 faktor, alasan 1 kalimat, batas klip mengikuti batas kalimat, dan grafik heatmap bila tersedia.
 - **Klip manual** dari rentang waktu atau klik di timeline, dengan pratinjau transkrip.
-- **Smart Crop** (OpenCV): bingkai per bidikan mengikuti bukti terkuat, yaitu wajah, badan, gerak kepala, saliency, lalu tengah frame. Posisi crop juga bisa ditentukan manual lewat API (`crop_x`). Hasilnya masih bisa meleset (lihat Batasan).
+- **Smart Crop** (OpenCV): bingkai per bidikan mengikuti bukti terkuat, yaitu wajah (model YuNet, dibundel di `app/models/`), badan, gerak kepala, saliency, lalu tengah frame. Posisi crop juga bisa ditentukan manual lewat API (`crop_x`). Hasilnya masih bisa meleset (lihat Batasan).
 - **Subtitle** dibakar ke video (7 gaya, zona aman TikTok/Reels/Shorts) plus ekspor `.srt` dan `.ass`.
 - **Render** 9:16, 1:1, 16:9 hingga 1080p; split-screen, latar blur, potong jeda hening, musik latar, watermark.
 - **Render Top 3** sekaligus dengan progres langsung.
@@ -59,7 +59,7 @@ Skor viral  0,40 × LLM + 0,25 × heatmap + 0,20 × energi audio + 0,15 × hook 
             Komponen LLM dari Gemini (mode FULL). Tanpa key, atau Gemini tetap gagal setelah 1x coba ulang:
             heuristik (mode LITE), dan halaman project menampilkan peringatan "mode cadangan".
   ▼
-Smart Crop  cut kamera per frame; tiap bidikan: wajah → badan → gerak kepala → saliency → tengah
+Smart Crop  cut kamera per frame; tiap bidikan: wajah (YuNet) → badan → gerak kepala → saliency → tengah
             (alasan tiap posisi ditulis ke log [SmartCrop]; crop_x di request = posisi manual)
   ▼
 Subtitle    .ass/.srt. Highlight per kata presisi butuh faster-whisper;
@@ -179,6 +179,8 @@ Mengukur apakah analisis **berhasil jalan** pada beragam video, bukan seberapa b
     - subtitle satu baris;
     - jalur NLE tidak lagi 30 fps paksa;
     - durasi, jumlah frame, dan audio identik dengan render lama.
+  - Setelah deteksi wajah YuNet dihidupkan (R4): podcast lebih baik (dua orang berdekatan kini satu wajah utuh),
+    TED dan berita sama. Durasi, frame, dan audio tetap identik.
 
 Rincian, bukti, dan masalah yang masih terbuka ada di [`EVAL-10-VIDEO.md`](EVAL-10-VIDEO.md).
 
@@ -188,7 +190,7 @@ Rincian, bukti, dan masalah yang masih terbuka ada di [`EVAL-10-VIDEO.md`](EVAL-
 
 ## 8. Pengujian Otomatis
 
-**134/134 test lulus** di Windows (2026-12-15). Jalankan **seluruh** test dari root repo:
+**151/151 test lulus** di Windows (2026-12-15). Jalankan **seluruh** test dari root repo:
 
 ```bash
 # Windows
@@ -209,9 +211,10 @@ Rincian, bukti, dan masalah yang masih terbuka ada di [`EVAL-10-VIDEO.md`](EVAL-
 - **Belum ada pilihan bahasa transkrip.** Caption bahasa asli video didahulukan. Cache caption dari versi lama tetap dipakai untuk video yang sudah pernah dianalisis.
 - **Bila Gemini tetap gagal** (mis. HTTP 503) setelah satu kali coba ulang, klip dinilai mode LITE dan halaman project menampilkan peringatan.
 - **Di mode LITE, promo atau penutup video bisa jadi klip teratas.** Mode FULL diminta menilai iklan/promosi kanal dengan skor rendah; ini baru dibuktikan pada satu video berita.
-- **Smart Crop masih bisa meleset.** Dengan OpenCV 5 (terpasang otomatis) tidak ada detektor wajah, jadi posisi ditebak dari gerak kepala. Perbaikan ini baru dibuktikan pada 3 klip (podcast, berita, TED). Yang masih bisa meleset:
-  - dua orang berdekatan dalam satu bidikan;
-  - pembicara yang bergeser di tengah bidikan panjang.
+- **Smart Crop masih bisa meleset.** OpenCV 5 tidak lagi membawa Haar/HOG, jadi wajah dideteksi dengan model YuNet yang dibundel di `app/models/` (MIT, dari opencv_zoo). Bila model hilang atau rusak, posisi ditebak dari gerak kepala. Baru dibuktikan pada 3 klip (podcast, berita, TED). Yang masih bisa meleset:
+  - pembicara yang bergeser di tengah bidikan panjang (posisi statis per bidikan);
+  - wajah yang tidak terdeteksi YuNet, misalnya berkacamata dengan mikrofon di depan mulut. Posisinya lalu dari gerak kepala;
+  - dua orang berdekatan: pembicara dipilih dari gerak kepala, bukan suara. Di podcast uji hasilnya sudah benar, tetapi selisihnya tipis.
 
   Periksa hasilnya, atau matikan Smart Crop di editor.
 - **Frame rate hasil = frame rate sumber** (CFR, maks 60). Angka "50 fps" yang ditampilkan sebagian pemutar untuk video 25 fps berasal dari header H.264, bukan frame ganda.
