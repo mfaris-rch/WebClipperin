@@ -1,0 +1,51 @@
+# Changelog
+
+## v3.0-rc1 (2026-12-15)
+
+Rilis kandidat setelah audit pra-rilis. Tidak ada fitur baru, semuanya perbaikan. Dari 25 temuan audit,
+22 diperbaiki penuh, 1 sebagian, dan 2 ditunda. Rincian teknis ada di [`AUDIT-CLAUDE.md`](AUDIT-CLAUDE.md).
+
+### Keamanan
+
+- Tombol download hanya bisa mengambil hasil render. Sebelumnya file pengaturan, cookies, dan database
+  juga bisa diunduh lewat alamat yang ditebak.
+- Fitur ambil fakta dari artikel tidak bisa lagi dipakai membuka alamat jaringan internal.
+- Link video diperiksa dari nama situsnya, bukan sekadar mengandung kata "youtube.com".
+- Versi Docker hanya bisa dibuka dari komputer sendiri (kecuali sengaja kamu ubah).
+- Upload ditolak bila izin pemrosesan tidak dicentang, juga di sisi server.
+- Link dari daftar trending hanya boleh `http`/`https`.
+- File `.env.local` dan variannya tidak ikut ter-commit ke git.
+- Image Docker tidak lagi membawa isi folder `data/` (termasuk `settings.json`).
+- Warna teks dan file overlay di editor timeline diperiksa sebelum diteruskan ke FFmpeg.
+
+### Keandalan
+
+- Render ulang klip yang sama tidak lagi menimpa hasil lama, dan menghapus satu riwayat tidak merusak yang lain.
+- File audio perantara dibersihkan setelah dipakai, jadi disk tidak cepat penuh.
+- FFmpeg yang macet dihentikan dengan pesan yang jelas.
+- Whisper hanya dipakai bila kamu mengaktifkannya di Pengaturan.
+- Dua proses untuk video yang sama tidak lagi saling mengganggu.
+- "Potong jeda hening" sekarang jalan di Windows (sebelumnya selalu gagal bila ada jeda).
+- Daftar job lama dibersihkan dari memori.
+- Versi library dibatasi supaya instalasi di masa depan tidak rusak mendadak.
+- Test otomatis berjalan di folder sementara: tidak menyentuh datamu dan tidak memakai API key-mu.
+
+### Pengalaman pengguna
+
+- `run.bat` memasang OpenCV agar Smart Crop benar-benar aktif, dan memberi peringatan bila gagal atau FFmpeg belum ada.
+- Progres render ditampilkan dalam persen.
+- Pesan error berupa kalimat yang bisa dibaca, bukan `[object Object]`.
+- Proses panjang tidak lagi dianggap gagal setelah 10 menit.
+- Bila server di-restart saat memproses, muncul penjelasan apa yang harus dilakukan.
+- Bila AI atau pencarian gagal dan aplikasi beralih ke cara cadangan, penyebabnya tercatat di log.
+
+### Dokumentasi
+
+- Laporan audit pra-rilis beserta status akhir tiap temuan.
+- Panduan menjalankan seluruh test dan peringatan bahwa evaluasi menimpa `data/eval.json`.
+
+### Belum dikerjakan
+
+- Merapikan kode yang terduplikasi di jalur analisis.
+- Upload file sangat besar masih ditulis secara sinkron (dampaknya belum diukur).
+- Endpoint `/api/render-nle` yang tidak dipakai tampilan masih ada.
