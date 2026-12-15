@@ -225,56 +225,70 @@ def _distribute_words(segments, max_words=4):
     return chunks
 
 
-def _wrap_short(text, max_chars=18):
-    """Bungkus teks pendek menjadi maks 2 baris."""
-    words, lines, cur = text.split(), [], ""
-    for w in words:
-        if cur and len(cur) + len(w) + 1 > max_chars:
-            lines.append(cur)
-            cur = w
-        else:
-            cur = (cur + " " + w).strip()
+# EVAL-10 R3: subtitle selalu SATU baris per event (kecuali mega_impact yang memang blok 2-3 baris).
+# Dulu tiap chunk 4-5 kata dibungkus jadi 2 baris (kelebihannya dibuang diam-diam) sehingga terlihat menumpuk,
+# dan tinggi blok loncat-loncat antara 1 dan 2 baris. Sekarang chunk dipecah per lebar layar.
+_TEXT_WIDTH_PX = 1080 - 2 * 72          # PlayResX dikurangi MarginL/MarginR
+_CHAR_W_EM = {True: 0.74, False: 0.64}  # perkiraan lebar rata-rata huruf DejaVu Sans (tebal/biasa) per em
+
+
+def _max_chars(style, size):
+    """Jumlah karakter maksimal satu baris agar muat di lebar layar 9:16 (zona aman kiri-kanan)."""
+    d = STYLE_DEFS.get(style, STYLE_DEFS["bold"])
+    fs = BASE_SIZES.get(size, BASE_SIZES["M"]) * d["size"]
+    caps = style in ("bold", "pill", "hormozi")  # gaya ini huruf besar semua -> lebih lebar
+    em = _CHAR_W_EM[bool(d["bold"])] * (1.12 if caps else 1.0)
+    pad = 1.12 if style == "pill" else 1.0  # box kata aktif makan sedikit ruang
+    return max(10, int(_TEXT_WIDTH_PX / (fs * em * pad)))
+
+
+def _split_to_fit(chunk, max_chars, text_of=lambda w: w[2]):
+    """Pecah chunk kata [(start, end, text)] jadi beberapa chunk yang masing-masing muat satu baris."""
+    out, cur, cur_len = [], [], 0
+    for w in chunk:
+        n = len(_clean(text_of(w).strip()))
+        if cur and cur_len + 1 + n > max_chars:
+            out.append(cur)
+            cur, cur_len = [], 0
+        cur.append(w)
+        cur_len = cur_len + 1 + n if cur_len else n
     if cur:
-        lines.append(cur)
-    return "\\N".join(lines[:2])
+        out.append(cur)
+    return out
+
+
+def _fit_tag(n_chars, max_chars):
+    """Satu kata yang sendirian pun terlalu panjang: kecilkan SELURUH baris secara seragam (bukan per kata)."""
+    if n_chars <= max_chars:
+        return ""
+    sc = max(55, int(100 * max_chars / n_chars))
+    return "{\\fscx%d\\fscy%d}" % (sc, sc)
+
+
+def _wrap_short(text, max_chars=18):
+    """Satu baris (EVAL-10 R3: tidak lagi dibungkus 2 baris). Baris yang tetap kepanjangan dikecilkan seragam."""
+    text = " ".join(text.split())
+    return _fit_tag(len(text), max_chars) + text
 
 
 def _karaoke_wrap(words, ks, max_chars=18):
-    """Teks karaoke per-kata; wrap dihitung dari panjang kata polos
-    agar tag {\\k} tidak merusak perhitungan baris.
-    ks: int atau list durasi per kata (centisecond)."""
+    """Teks karaoke per-kata ({\\k}) dalam satu baris. ks: int atau list durasi per kata (centisecond)."""
     if isinstance(ks, int):
         ks = [ks] * len(words)
     clean_ws = [_clean(w) for w in words]
-    lines, cur, curlen = [], [], 0
-    for w, k in zip(clean_ws, ks):
-        if cur and curlen + len(w) + 1 > max_chars:
-            lines.append(cur)
-            cur, curlen = [], 0
-        cur.append("{\\k%d}%s" % (k, w))
-        curlen += len(w) + 1
-    if cur:
-        lines.append(cur)
-    return "\\N".join(" ".join(l) for l in lines[:2])
+    n_chars = len(" ".join(clean_ws))
+    return _fit_tag(n_chars, max_chars) + " ".join("{\\k%d}%s" % (k, w) for w, k in zip(clean_ws, ks))
 
 
 def _active_word_events(word_items, style_name, style, highlight_color="blue", max_chars=18):
     """Bangun daftar event (start, end, text) per kata aktif untuk gaya 'pill' (CapCut box)
-    atau 'hormozi' (pop warna + scale). word_items: [(start, end, word_str)]."""
+    atau 'hormozi' (kata aktif berganti warna). word_items: [(start, end, word_str)].
+    EVAL-10 R3: satu baris; highlight hanya mengganti warna/box, TIDAK mengubah ukuran huruf, jadi kata lain
+    tidak bergeser. Event per kata menyambung tanpa celah (tidak ada frame kosong yang berkedip)."""
     if not word_items:
         return []
     words = [_clean(w[2].strip()).upper() for w in word_items]
-    # tentukan posisi pindah baris (maks 2 baris) dari panjang kata polos
-    break_after = set()
-    curlen, line_no = 0, 0
-    for idx, w in enumerate(words):
-        if curlen and curlen + len(w) + 1 > max_chars and line_no == 0:
-            break_after.add(idx - 1)
-            curlen = len(w)
-            line_no = 1
-        else:
-            curlen = (curlen + len(w) + 1) if curlen else len(w)
-
+    fit = _fit_tag(len(" ".join(words)), max_chars)
     hcol = HIGHLIGHT_COLORS.get(highlight_color, HIGHLIGHT_COLORS["blue"])
     out = []
     for active_idx, (ws, we, _) in enumerate(word_items):
@@ -282,20 +296,16 @@ def _active_word_events(word_items, style_name, style, highlight_color="blue", m
         for idx, w in enumerate(words):
             if idx == active_idx:
                 if style == "pill":
-                    token = f"{{\\r{style_name}_active}}{w}{{\\r{style_name}}}"
+                    token = f"{{\\r{style_name}_active}}{fit}{w}{{\\r{style_name}}}{fit}"
                 else:
-                    token = f"{{\\fscx114\\fscy114\\1c{hcol}&}}{w}{{\\fscx100\\fscy100\\1c&H00FFFFFF&}}"
+                    token = f"{{\\1c{hcol}&}}{w}{{\\1c&H00FFFFFF&}}"
             else:
                 token = w
             parts.append(token)
-            if idx in break_after and idx < len(words) - 1:
-                parts.append("\\N")
-            elif idx < len(words) - 1:
-                parts.append(" ")
         st = ws
         en = word_items[active_idx + 1][0] if active_idx + 1 < len(word_items) else we + 0.12
         en = max(st + 0.05, en)
-        out.append((st, en, "".join(parts)))
+        out.append((st, en, fit + " ".join(parts)))
     return out
 
 
@@ -367,13 +377,18 @@ def build(path, style="bold", size="M", position="bottom",
     style_name = f"ClipKu_{style}"
     events = []
 
+    max_chars = _max_chars(style, size)
     if words:
         chunk_max = 4 if style == "mega_impact" else (4 if style in ("pill", "hormozi") else 5)
         base_fs = int(BASE_SIZES[size] * STYLE_DEFS[style]["size"])
-        for ch in _chunk_words(words, max_words=chunk_max):
+        chunks = _chunk_words(words, max_words=chunk_max)
+        if style != "mega_impact":  # EVAL-10 R3: chunk yang tidak muat satu baris dipecah, bukan dibungkus 2 baris
+            chunks = [sub for ch in chunks
+                      for sub in _split_to_fit(ch, max_chars, lambda w: _transform_text(w[2], style))]
+        for ch in chunks:
             if style in ("pill", "hormozi"):
                 rel_ch = [(max(0.0, ws + shift), max(0.05, we + shift), wt) for ws, we, wt in ch]
-                events.extend(_active_word_events(rel_ch, style_name, style, highlight_color))
+                events.extend(_active_word_events(rel_ch, style_name, style, highlight_color, max_chars))
                 continue
             st = max(0.0, ch[0][0] + shift)
             en = max(st + 0.1, ch[-1][1] + shift + 0.08)
@@ -386,10 +401,10 @@ def build(path, style="bold", size="M", position="bottom",
                     ks.append(max(1, int(round((we - prev_abs) * 100))))
                     prev_abs = we
                 text = _karaoke_wrap([_transform_text(wt, "clean")
-                                      for _, _, wt in ch], ks)
+                                      for _, _, wt in ch], ks, max_chars)
             else:
                 text = _wrap_short(" ".join(
-                    _transform_text(wt, style) for _, _, wt in ch))
+                    _transform_text(wt, style) for _, _, wt in ch), max_chars)
             events.append((st, en, text))
     elif segments:
         seg_max = 4
@@ -397,33 +412,40 @@ def build(path, style="bold", size="M", position="bottom",
         for st, en, ws in _distribute_words(segments, max_words=seg_max):
             st = max(0.0, st + shift)
             en = max(st + 0.1, en + shift)
-            if style in ("pill", "hormozi"):
-                # interpolasi durasi per kata proporsional panjang suku kata/karakter
-                weights = [_word_weight(w) for w in ws]
-                tw = sum(weights) or 1
-                dur = max(0.25, en - st)
-                t_cur = st
-                w_items = []
-                for w, wt_len in zip(ws, weights):
-                    wd = dur * wt_len / tw
-                    w_items.append((t_cur, t_cur + wd, w))
-                    t_cur += wd
-                events.extend(_active_word_events(w_items, style_name, style, highlight_color))
-                continue
-            if style == "mega_impact":
-                text = _mega_impact_text(ws, base_fs=base_fs)
-            elif style == "highlight":
-                # karaoke semu ala CapCut: waktu kata diinterpolasi merata
-                n = len(ws) or 1
-                k = max(1, int(round((en - st) * 100 / n)))
-                text = _karaoke_wrap(ws, k)
-            else:
-                text = _wrap_short(_transform_text(" ".join(ws), style))
-            events.append((st, en, text))
+            # interpolasi durasi per kata proporsional panjang suku kata/karakter
+            weights = [_word_weight(w) for w in ws]
+            tw = sum(weights) or 1
+            dur = max(0.25, en - st)
+            t_cur = st
+            w_items = []
+            for w, wt_len in zip(ws, weights):
+                wd = dur * wt_len / tw
+                w_items.append((t_cur, t_cur + wd, w))
+                t_cur += wd
+            subs = [w_items] if style == "mega_impact" else \
+                _split_to_fit(w_items, max_chars, lambda w: _transform_text(w[2], style))
+            for sub in subs:
+                if style in ("pill", "hormozi"):
+                    events.extend(_active_word_events(sub, style_name, style, highlight_color, max_chars))
+                    continue
+                s_st = st if sub is subs[0] else sub[0][0]
+                s_en = en if sub is subs[-1] else sub[-1][1]
+                sws = [w for _, _, w in sub]
+                if style == "mega_impact":
+                    text = _mega_impact_text(sws, base_fs=base_fs)
+                elif style == "highlight":
+                    # karaoke semu ala CapCut: waktu kata diinterpolasi merata
+                    k = max(1, int(round((s_en - s_st) * 100 / (len(sws) or 1))))
+                    text = _karaoke_wrap(sws, k, max_chars)
+                else:
+                    text = _wrap_short(_transform_text(" ".join(sws), style), max_chars)
+                events.append((s_st, s_en, text))
     else:
         raise ValueError("words atau segments harus diisi")
 
-    events = _enforce_monotonic_events(events, gap=0.02)
+    # EVAL-10 R3: gap=0 -> event berikutnya mulai tepat saat event sebelumnya selesai (libass: start <= t < end),
+    # jadi tidak pernah ada dua baris sekaligus dan tidak ada frame kosong yang berkedip di antara kata.
+    events = _enforce_monotonic_events(events, gap=0.0)
     header = HEADER.format(styles=_style_line(style_name, style, size, position,
                                                highlight_color, preset))
     lines = [header]
