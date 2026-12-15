@@ -1161,7 +1161,7 @@ def api_analyze(req: AnalyzeReq):
 async def api_upload(
     file: UploadFile = File(...),
     subtitle: UploadFile | None = File(None),
-    consent: bool = Form(True),
+    consent: bool = Form(False),  # AUDIT-F18: izin wajib dikirim eksplisit, bukan default
 ):
     """Upload file MP4/MOV milik sendiri (maks 2 GB) -> jalankan pipeline analisis."""
     if not consent:
