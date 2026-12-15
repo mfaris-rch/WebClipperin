@@ -10,6 +10,7 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -69,6 +70,9 @@ class RenderReq(BaseModel):
     format: str = "9:16"
     video_quality: str | None = None    # None = ikut settings ("720p" | "1080p")
     crop_position: str = "center"
+    # EVAL-10 R1: titik tengah jendela crop manual, 0.0 (kiri) .. 1.0 (kanan) dari lebar video sumber.
+    # Diisi = Smart Crop dilewati dan posisi ini dipakai apa adanya. None = otomatis (Smart Crop / crop_position).
+    crop_x: float | None = None
     subtitle_enabled: bool = True
     subtitle_style: str = "bold"
     subtitle_size: str = "M"
@@ -718,6 +722,7 @@ def do_render(jid, req: RenderReq):
                 video_path=mp4, out_path=out,
                 video_segments=norm_segs, overlays=resolved_ovs, text_layers=tl_txts,
                 format=fmt, crop_position=req.crop_position, ass_path=ass_path,
+                smart_x=req.crop_x,  # EVAL-10 R1: titik crop manual juga berlaku di jalur NLE
                 music=do_music, split=split, bg_blur=bool(req.bg_blur),
                 watermark_text=req.watermark_text or None, watermark_pos=req.watermark_pos,
                 progress_cb=lambda p, m: setp(jid, p, m, stage="rendering"),
@@ -831,11 +836,13 @@ def do_render(jid, req: RenderReq):
                         srt_path = str(pipeline.DATA / f"{base}.srt")
                         subtitles.build_srt(srt_path, words=fb_words, clip_offset=0.0, offset_sec=offset_sec)
 
-            # --- 3) Smart crop wajah & pembicara aktif ---
+            # --- 3) Smart crop wajah & pembicara aktif (atau titik crop manual dari UI) ---
             split = req.split if req.split in ("left", "right", "podcast") else None
             smart_x, smart_timeline, duo = None, None, False
             do_smart = req.smart_crop if req.smart_crop is not None else bool(settings.get("smart_crop"))
-            if do_smart and not (split and fmt == "9:16"):
+            if req.crop_x is not None:
+                smart_x = float(req.crop_x)  # EVAL-10 R1: posisi manual menang dari Smart Crop
+            elif do_smart and not (split and fmt == "9:16"):
                 if pipeline.cv2_available():
                     setp(jid, 45, "Mendeteksi wajah & pembicara aktif...")
                     smart_timeline, duo = pipeline.face_track_timeline(work_src, rs, re_)
@@ -880,7 +887,10 @@ def do_render(jid, req: RenderReq):
             "duration": round(we - ws, 1),
             "format": fmt,
             "start": s, "end": e,
-            "smart_crop_applied": smart_x is not None,
+            "smart_crop_applied": smart_x is not None and req.crop_x is None,
+            # EVAL-10 R1: cara crop yang benar-benar dipakai, untuk UI penggeser crop
+            "crop_mode": "manual" if req.crop_x is not None else ("smart" if smart_x is not None else "auto"),
+            "crop_x": req.crop_x,
             "duo_detected": duo,
             "silences_cut": len(silences),
             "music": do_music,
@@ -1301,8 +1311,18 @@ def api_project_media(pid: str):
     return FileResponse(p, media_type=media, headers={"Accept-Ranges": "bytes"})
 
 
+def _check_crop_x(req: RenderReq):
+    """crop_x opsional, tapi kalau diisi wajib angka 0.0-1.0 (EVAL-10 R1)."""
+    if req.crop_x is None:
+        return
+    if not math.isfinite(req.crop_x) or not 0.0 <= req.crop_x <= 1.0:
+        raise HTTPException(400, "crop_x harus angka 0.0 (paling kiri) sampai 1.0 (paling kanan), "
+                                 "atau dikosongkan supaya Smart Crop memilih otomatis.")
+
+
 @app.post("/api/render")
 def api_render(req: RenderReq):
+    _check_crop_x(req)
     jid = new_job("render")
     executor.submit(do_render, jid, req)
     return {"job_id": jid}
@@ -1310,6 +1330,7 @@ def api_render(req: RenderReq):
 
 @app.post("/api/render-nle")
 def api_render_nle(req: RenderReq):
+    _check_crop_x(req)
     jid = new_job("render_nle")
     executor.submit(do_render, jid, req)
     return {"job_id": jid}

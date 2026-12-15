@@ -74,6 +74,25 @@ data/           # RUNTIME, di-.gitignore kecuali data/eval.json. Berisi unduhan,
 Alur inti: `POST /api/analyze` → job `do_analyze` → `db.save_project` → `POST /api/render` → job `do_render`
 → `data/<file>.mp4` → `GET /api/download/<file>`. Progress via SSE, fallback polling `GET /api/jobs/{id}`.
 
+### Kontrak API untuk rombak UI: titik crop manual (`crop_x`, EVAL-10 R1)
+
+Disetujui pemilik repo sebagai pengecualian scope freeze, supaya UI baru bisa menggeser jendela crop.
+
+- **Request** `POST /api/render` dan `POST /api/render-nle` (`RenderReq`): field opsional `crop_x: float | null`.
+  - `crop_x` = titik **tengah** jendela crop, sebagai pecahan lebar video **sumber**: `0.0` paling kiri,
+    `0.5` tengah, `1.0` paling kanan. Jendela selalu dijepit agar tetap di dalam frame (`0.0` = jendela menempel
+    tepi kiri).
+  - Diisi → Smart Crop **dilewati**, posisi ini dipakai untuk seluruh klip (statis, tanpa zoom).
+  - `null`/tidak dikirim → perilaku otomatis lama (Smart Crop bila aktif, selain itu `crop_position`).
+  - Hanya berlaku untuk format `9:16` tanpa `split`/`bg_blur`. Format `1:1`/`16:9` dan tata letak split/blur
+    mengabaikannya.
+  - Nilai di luar `0.0..1.0`, NaN, atau Infinity → **HTTP 400** dengan pesan yang menyebut `crop_x`.
+- **Hasil job render** (`GET /api/jobs/{id}` → `result`) menambah:
+  - `crop_mode`: `"manual"` (crop_x dipakai), `"smart"` (Smart Crop dipakai), atau `"auto"` (crop tengah/posisi).
+  - `crop_x`: nilai yang dikirim, atau `null`.
+  - `smart_crop_applied` tetap ada; bernilai `false` bila `crop_mode` = `"manual"`.
+- Test: `tests/test_crop_x_eval_r1.py`. Jangan ubah nama/arti field ini tanpa mengubah UI dan test sekaligus.
+
 ## Konvensi kode yang sudah ada (ikuti, jangan diubah gayanya)
 
 - **Bahasa:** pesan untuk pengguna, docstring, dan komentar dalam Bahasa Indonesia santai ("...dulu ya").
