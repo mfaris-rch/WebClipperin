@@ -1044,10 +1044,12 @@ def _tl_xy_expr(smart_x=None, smart_timeline=None, t_offset=0.0):
                 return float(item[0]), float(item[1]), float(item[2]), float(item[3])
             return float(item[0]), float(item[1]), 0.38, 1.0
 
-        _, lx, ly, lz = _unpack(segs[-1])
+        _, lx, ly, _ = _unpack(segs[-1])
         ex = f"{min(0.95, max(0.05, lx)):.4f}"
         ey = f"{min(0.85, max(0.15, ly)):.4f}"
-        # w/h pada filter crop FFmpeg harus konstan (tidak boleh mengandung variabel t)
+        # w/h pada filter crop FFmpeg harus konstan (tidak boleh mengandung variabel t). Pakai zoom TERKECIL
+        # antar-segmen: zoom satu shot tidak boleh memotong kepala di shot lain (EVAL-10 R1).
+        lz = min(_unpack(item)[3] for item in segs)
         ez = f"{min(1.40, max(1.0, lz)):.3f}"
         for item in reversed(segs[:-1]):
             t_end, sx, sy, _ = _unpack(item)
@@ -1156,30 +1158,6 @@ def _headroom_zoom(cy_norm):
     return round(min(1.32, 1.12 + (cy - 0.42) * 0.85), 2)
 
 
-def _subject_fallback_pt(cv2, small_bgr, small, prev_small, sw, sh_, is_cut):
-    """Fallback berbasis gerak aktif (motion-only) saat face detector tidak menemukan wajah.
-    Tidak memakai tepi/warna statis agar tidak pernah mengunci benda mati di latar (rak, lemari, poster)."""
-    if prev_small is None or prev_small.shape != small.shape or is_cut:
-        return None
-    y0, y1 = int(sh_ * 0.14), int(sh_ * 0.74)
-    mot = cv2.absdiff(prev_small[y0:y1, :], small[y0:y1, :]).astype(np.float32)
-    mot[mot < 14.0] = 0.0
-    col = mot.mean(axis=0)
-    kw = max(28, int(sw * 0.14))
-    sm_x = np.convolve(col, np.ones(kw) / kw, mode="same")
-    if float(sm_x.max()) < 0.65:
-        return None
-    pk_x = int(np.argmax(sm_x))
-    bx0, bx1 = max(0, pk_x - kw), min(sw, pk_x + kw)
-    row = mot[:, bx0:bx1].mean(axis=1)
-    kh = max(12, int((y1 - y0) * 0.14))
-    sm_y = np.convolve(row, np.ones(kh) / kh, mode="same")
-    pk_y = y0 + int(np.argmax(sm_y))
-    cx = max(0.12, min(0.88, pk_x / float(sw)))
-    cy = max(0.24, min(0.62, pk_y / float(sh_)))
-    return (cx, cy)
-
-
 def _median_no_outliers(vals):
     """Ambil nilai median setelah membuang outlier (IQR / jarak > 0.16 dari median awal)."""
     arr = np.asarray(vals, dtype=np.float64)
@@ -1193,42 +1171,6 @@ def _median_no_outliers(vals):
     lo, hi = q1 - 1.5 * iqr, q3 + 1.5 * iqr
     kept = arr[(arr >= lo) & (arr <= hi)]
     return float(np.median(kept)) if kept.size else med
-
-
-def _apply_look_room(ax):
-    """Inward Look-Room untuk pembicara podcast kiri/kanan:
-    - Kiri (< 0.45): geser +0.04 ke kanan
-    - Kanan (> 0.55): geser -0.04 ke kiri."""
-    ax = float(ax)
-    if ax < 0.45:
-        ax += 0.04
-    elif ax > 0.55:
-        ax -= 0.04
-    return max(0.14, min(0.86, ax))
-
-
-def _sample_audio_energy(video_path, start, dur, n_samples):
-    """Ambil energi RMS audio ternormalisasi (0..1) per titik sampel untuk pembobotan pembicara aktif."""
-    try:
-        cmd = [
-            "ffmpeg", "-v", "error", "-ss", f"{max(0.0, float(start)):.3f}",
-            "-t", f"{max(1.0, float(dur)):.3f}", "-i", str(video_path),
-            "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "pipe:1",
-        ]
-        r = subprocess.run(cmd, capture_output=True, timeout=15)
-        if r.returncode != 0 or not r.stdout:
-            return [0.5] * n_samples
-        pcm = np.frombuffer(r.stdout, dtype=np.int16).astype(np.float32)
-        if pcm.size < n_samples:
-            return [0.5] * n_samples
-        chunks = np.array_split(pcm, n_samples)
-        rms = np.array([float(np.sqrt(np.mean(c * c))) if c.size else 0.0 for c in chunks], dtype=np.float32)
-        mx = float(rms.max())
-        if mx <= 1e-3:
-            return [0.5] * n_samples
-        return [float(v / mx) for v in rms]
-    except Exception:
-        return [0.5] * n_samples
 
 
 def _merge_faces(faces):
@@ -1259,289 +1201,380 @@ def _mediapipe_detector():
     return None
 
 
-def _region_motion_target(cv2, small, prev_small, sw, sh_):
-    """Hitung target tubuh/gerak pada region kiri (0.05..0.45) atau kanan (0.55..0.95).
-    Tidak pernah mengembalikan titik tengah kosong (0.50)."""
-    if prev_small is None or prev_small.shape != small.shape:
-        return None
-    diff = cv2.absdiff(prev_small, small)
-    diff[diff < 10] = 0
-    y_lim = int(sh_ * 0.80)
-    lx0, lx1 = max(0, int(sw * 0.05)), max(1, int(sw * 0.45))
-    rx0, rx1 = min(sw - 1, int(sw * 0.55)), max(1, int(sw * 0.95))
-    l_roi = diff[:y_lim, lx0:lx1]
-    r_roi = diff[:y_lim, rx0:rx1]
-    l_score = float(l_roi.mean()) if l_roi.size else 0.0
-    r_score = float(r_roi.mean()) if r_roi.size else 0.0
-    if max(l_score, r_score) <= 0.18:
-        return None
-    if l_score >= r_score:
-        col = l_roi.mean(axis=0)
-        cx = (lx0 + int(np.argmax(col))) / sw
-        roi = l_roi
+# EVAL-10 R1: Smart Crop dianalisis per frame (bukan 12-28 titik acak) supaya batas shot jatuh tepat di cut kamera,
+# lalu tiap shot memakai bukti terkuat: wajah > badan > gerak > saliency > tengah. Tidak ada lagi titik buta 0,28.
+_SC_FPS = 25.0            # frame analisis per detik (CFR, jadi waktu = indeks / _SC_FPS)
+_SC_WIDTH = 480           # lebar frame analisis (deteksi wajah/badan)
+_SC_SAMPLE_SEC = 0.5      # deteksi wajah/badan/saliency tiap 0,5 dtk
+_SC_MIN_SHOT_SEC = 0.4    # shot lebih pendek dari ini digabung ke shot sebelumnya (kilatan)
+_SC_MAX_SEGMENTS = 16     # batas segmen ekspresi crop FFmpeg (if() bersarang)
+_SC_DEFAULT_Y = 0.40      # tinggi titik crop bila tidak ada wajah (crop setinggi frame, tanpa zoom)
+
+
+def _smartcrop_detectors(cv2):
+    """Detektor yang BENAR-BENAR ada di OpenCV terpasang. OpenCV 5 tidak lagi membawa Haar (CascadeClassifier)
+    maupun HOG, jadi jangan diasumsikan ada. Return dict detektor (None = tidak tersedia)."""
+    det = {"mediapipe": _mediapipe_detector(), "frontal": None, "profile": None, "upper": None, "hog": None}
+    cls = getattr(cv2, "CascadeClassifier", None)
+    haar_dir = getattr(getattr(cv2, "data", None), "haarcascades", "")
+    if cls is not None and haar_dir:
+        for key, fn in (("frontal", "haarcascade_frontalface_default.xml"),
+                        ("profile", "haarcascade_profileface.xml"),
+                        ("upper", "haarcascade_upperbody.xml")):
+            try:
+                c = cls(haar_dir + fn)
+                det[key] = None if c.empty() else c
+            except Exception:
+                det[key] = None
+    if hasattr(cv2, "HOGDescriptor"):
+        try:
+            hog = cv2.HOGDescriptor()
+            hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
+            det["hog"] = hog
+        except Exception:
+            det["hog"] = None
+    return det
+
+
+def _detect_faces(cv2, det, yunet, bgr, gray_eq, sw, sh_):
+    """Wajah [(x, y, w, h)] dalam piksel frame analisis: MediaPipe -> YuNet -> Haar frontal/profile."""
+    faces = []
+    if det.get("mediapipe") is not None:
+        try:
+            res = det["mediapipe"].process(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+            for d in (getattr(res, "detections", None) or []):
+                bb = d.location_data.relative_bounding_box
+                fx, fy, fw, fh = int(bb.xmin * sw), int(bb.ymin * sh_), int(bb.width * sw), int(bb.height * sh_)
+                if fw >= 18 and fh >= 18:
+                    faces.append((max(0, fx), max(0, fy), fw, fh))
+        except Exception:
+            pass
+    if not faces and yunet is not None:
+        try:
+            _, yf = yunet.detect(bgr)
+            for f in (yf if yf is not None else []):
+                if int(f[2]) >= 18 and int(f[3]) >= 18:
+                    faces.append((int(f[0]), int(f[1]), int(f[2]), int(f[3])))
+        except Exception:
+            pass
+    if not faces:
+        min_sz = (max(20, int(sw * 0.045)),) * 2
+        if det.get("frontal") is not None:
+            faces.extend(det["frontal"].detectMultiScale(gray_eq, 1.12, 3, minSize=min_sz))
+        if det.get("profile") is not None:
+            faces.extend(det["profile"].detectMultiScale(gray_eq, 1.12, 3, minSize=min_sz))
+            for fx, fy, fw, fh in det["profile"].detectMultiScale(cv2.flip(gray_eq, 1), 1.12, 3, minSize=min_sz):
+                faces.append((sw - fx - fw, fy, fw, fh))
+        faces = _merge_faces(faces)
+    # deteksi palsu di tepi bawah (meja/tablet) dibuang
+    return [f for f in faces if (f[1] + f[3] * 0.36) / sh_ <= 0.72]
+
+
+def _detect_bodies(cv2, det, bgr, gray_eq, sw, sh_):
+    """Cadangan bila wajah tidak ketemu: badan/tubuh atas [(x, y, w, h)] lewat Haar upperbody lalu HOG orang."""
+    bodies = []
+    if det.get("upper") is not None:
+        try:
+            bodies.extend(det["upper"].detectMultiScale(gray_eq, 1.12, 3, minSize=(40, 40)))
+        except Exception:
+            pass
+    if not bodies and det.get("hog") is not None:
+        try:
+            rects, weights = det["hog"].detectMultiScale(bgr, winStride=(8, 8), padding=(8, 8), scale=1.06)
+            for r, wgt in zip(rects, np.ravel(weights) if len(rects) else []):
+                if float(wgt) >= 0.4:
+                    bodies.append(tuple(int(v) for v in r))
+        except Exception:
+            pass
+    return [tuple(int(v) for v in b) for b in bodies]
+
+
+def _saliency_columns(cv2, gray, n_cols=64):
+    """Saliency spectral residual (hanya numpy/OpenCV dasar) -> profil kolom 0..1 sepanjang lebar frame.
+    Baris paling bawah (meja) diberi bobot kecil supaya benda di meja tidak menang dari orang."""
+    h, w = gray.shape[:2]
+    rows = max(8, int(round(n_cols * h / max(1, w))))
+    g = cv2.resize(gray, (n_cols, rows), interpolation=cv2.INTER_AREA).astype(np.float32)
+    f = np.fft.fft2(g)
+    log_amp = np.log(np.abs(f) + 1e-6)
+    resid = log_amp - cv2.blur(log_amp, (3, 3))
+    sal = np.abs(np.fft.ifft2(np.exp(resid + 1j * np.angle(f)))) ** 2
+    sal = cv2.GaussianBlur(sal.astype(np.float32), (0, 0), 2.0)
+    wy = np.ones(rows, dtype=np.float32)
+    wy[int(rows * 0.78):] = 0.25
+    col = (sal * wy[:, None]).sum(axis=0)
+    mx = float(col.max())
+    return col / mx if mx > 1e-9 else np.zeros(n_cols, dtype=np.float32)
+
+
+def _window_peak(profile, win):
+    """Pusat massa `profile` di dalam jendela selebar `win` (0..1 dari lebar frame) yang paling banyak menampungnya.
+    Return (x, rasio_konsentrasi). Rasio = isi jendela terbaik / isi jendela rata-rata (1.0 = rata).
+    Pusat massa (bukan tepi kiri jendela) supaya tidak bias ke kiri saat beberapa jendela sama-sama memuat semuanya."""
+    p = np.asarray(profile, dtype=np.float64)
+    n = p.size
+    if n == 0 or float(p.sum()) <= 0:
+        return 0.5, 1.0
+    k = int(min(n, max(1, round(float(win) * n))))
+    sums = np.convolve(p, np.ones(k), mode="valid")
+    best = float(sums.max())
+    near = np.flatnonzero(sums >= best * 0.98)
+    i = int(near[len(near) // 2])  # jendela "tengah" di antara kandidat yang setara
+    seg = p[i:i + k]
+    pos = (np.arange(i, i + k) + 0.5) / n
+    x = float((seg * pos).sum() / seg.sum()) if float(seg.sum()) > 0 else (i + k / 2.0) / n
+    mean_win = float(p.sum()) * k / n
+    return x, best / max(1e-9, mean_win)
+
+
+def _pick_face_cluster(obs, head_mot, n_samples):
+    """obs: semua wajah satu shot [(cx, cy, x0, x1)]. Kelompokkan per posisi x (jarak > 0,12 = orang lain),
+    lalu pilih orang yang paling 'hidup' (gerak kepala/mulut per kolom) di antara yang cukup sering terdeteksi.
+    Pendengar yang wajahnya lebih mudah terdeteksi tidak otomatis menang dari pembicara. Return [(cx, cy)]."""
+    if not obs:
+        return []
+    obs = sorted(obs, key=lambda o: o[0])
+    clusters, cur = [], [obs[0]]
+    for o in obs[1:]:
+        if o[0] - cur[-1][0] > 0.12:
+            clusters.append(cur)
+            cur = [o]
+        else:
+            cur.append(o)
+    clusters.append(cur)
+    if len(clusters) == 1:
+        return [(o[0], o[1]) for o in clusters[0]]
+    min_hits = max(2, int(0.2 * max(1, n_samples)))
+    cands = [c for c in clusters if len(c) >= min_hits] or [max(clusters, key=len)]
+    if head_mot is None or float(np.sum(head_mot)) <= 0:
+        best = max(cands, key=len)
     else:
-        col = r_roi.mean(axis=0)
-        cx = (rx0 + int(np.argmax(col))) / sw
-        roi = r_roi
-    row = roi.mean(axis=1)
-    cy = (float(np.argmax(row)) * 0.82) / sh_
-    return (max(0.14, min(0.86, cx)), max(0.28, min(0.62, cy)))
+        hm = np.asarray(head_mot, dtype=np.float64)
+        nc = hm.size
+
+        def _density(c):
+            x0 = float(np.median([o[2] for o in c]))
+            x1 = float(np.median([o[3] for o in c]))
+            a, b = int(max(0.0, x0) * nc), int(min(1.0, x1) * nc) + 1
+            return float(hm[a:b].mean()) if b > a else 0.0
+        best = max(cands, key=_density)
+    return [(o[0], o[1]) for o in best]
 
 
-def face_track_timeline(video_path, start, end):
-    """Shot-Based Median Anchor + Inward Look-Room Smart Crop:
-    - Bagi klip menjadi segmen adegan (shot) berdasarkan perubahan histogram (scene cut).
-    - Di tiap shot, kumpulkan semua koordinat wajah (MediaPipe/YuNet/Haar Frontal+Profile),
-      buang outlier, dan kunci SATU posisi MEDIAN (np.median) untuk seluruh durasi shot (anti-drift).
-    - Shot tanpa deteksi mewarisi anchor dari shot valid terdekat (tidak pernah 0.5 / 0.0 / 1.0).
-    - Terapkan Inward Look-Room (+0.04 untuk kiri <0.45, -0.04 untuk kanan >0.55) dan zoom 1.25x.
-    Return (timeline, duo)."""
+def _shot_anchor(faces, bodies, mot_col, sal_col, win):
+    """Pilih titik crop (x, y, alasan) satu shot dari bukti terkuat yang ada.
+    faces/bodies: [(cx, cy)] ternormalisasi; mot_col/sal_col: profil kolom (boleh None)."""
+    if faces:
+        xs = [p[0] for p in faces]
+        ys = [p[1] for p in faces]
+        ax, ay = _median_no_outliers(xs), _median_no_outliers(ys)
+        # 2 pembicara kiri & kanan: jangan crop dinding kosong di tengah-tengah keduanya
+        l_pts = [p for p in faces if p[0] < 0.42]
+        r_pts = [p for p in faces if p[0] > 0.58]
+        if l_pts and r_pts and 0.42 <= ax <= 0.58:
+            win_pts = l_pts if len(l_pts) >= len(r_pts) else r_pts
+            ax = _median_no_outliers([p[0] for p in win_pts])
+            ay = _median_no_outliers([p[1] for p in win_pts])
+        return ax, max(0.22, min(0.70, ay)), f"wajah ({len(faces)} deteksi)"
+    if bodies:
+        return (_median_no_outliers([p[0] for p in bodies]),
+                max(0.22, min(0.70, _median_no_outliers([p[1] for p in bodies]))),
+                f"badan ({len(bodies)} deteksi)")
+    # mot_col: profil gerak 1 baris, atau 2 baris [pita atas/kepala, pita penuh]; pita atas dicoba dulu
+    # supaya crop mengikuti kepala, bukan tangan yang bergerak di dekat meja.
+    mot_rows = [] if mot_col is None else list(np.atleast_2d(np.asarray(mot_col, dtype=np.float64)))
+    for label, row in zip(("gerak kepala", "gerak"), mot_rows if len(mot_rows) > 1 else [None] + mot_rows):
+        if row is None or float(np.sum(row)) <= 0:
+            continue
+        x, conc = _window_peak(row, win)
+        if conc >= 1.25:
+            return x, _SC_DEFAULT_Y, f"{label} (konsentrasi {conc:.2f}x)"
+    if sal_col is not None and float(np.sum(sal_col)) > 0:
+        n = len(sal_col)
+        # prior tengah ringan: benda kecil di tepi (gelas, botol) tidak boleh menarik crop ke pinggir
+        prior = 1.0 - 0.5 * np.abs((np.arange(n) + 0.5) / n - 0.5)
+        x, conc = _window_peak(np.asarray(sal_col) * prior, win)
+        if conc >= 1.10:
+            return x, _SC_DEFAULT_Y, f"saliency (konsentrasi {conc:.2f}x)"
+    return 0.5, _SC_DEFAULT_Y, "tengah (tidak ada bukti wajah/badan/gerak/saliency)"
+
+
+def _limit_segments(segs, max_n=_SC_MAX_SEGMENTS):
+    """segs: [[t0, t1, x, y, z, alasan]]. Gabungkan segmen terpendek ke tetangga yang posisinya paling dekat
+    sampai jumlahnya <= max_n (sebelumnya kelebihan segmen dipotong diam-diam)."""
+    segs = [list(s) for s in segs]
+    while len(segs) > max_n:
+        i = min(range(len(segs)), key=lambda k: segs[k][1] - segs[k][0])
+        if i == 0:
+            j = 1
+        elif i == len(segs) - 1:
+            j = i - 1
+        else:
+            j = i - 1 if abs(segs[i - 1][2] - segs[i][2]) <= abs(segs[i + 1][2] - segs[i][2]) else i + 1
+        lo, hi = min(i, j), max(i, j)
+        keep = segs[j]
+        merged = [segs[lo][0], segs[hi][1]] + keep[2:]
+        segs[lo:hi + 1] = [merged]
+    return segs
+
+
+def _iter_analysis_frames(video_path, start, dur):
+    """Frame BGR kecil (lebar _SC_WIDTH) pada _SC_FPS konstan lewat pipa FFmpeg (jauh lebih cepat dari
+    seek OpenCV per titik). Yield (indeks, frame)."""
+    ow, oh = _probe_video_size(video_path)
+    if not ow or not oh:
+        return
+    w = _SC_WIDTH
+    h = max(2, int(round(oh * w / ow / 2.0)) * 2)
+    cmd = ["ffmpeg", "-v", "error", "-ss", f"{max(0.0, float(start)):.3f}", "-i", str(video_path),
+           "-t", f"{max(0.1, float(dur)):.3f}", "-an", "-sn",
+           "-vf", f"fps={_SC_FPS:g},scale={w}:{h}:flags=area", "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    size = w * h * 3
+    max_frames = int(float(dur) * _SC_FPS) + 50
+    try:
+        for idx in range(max_frames):
+            buf = proc.stdout.read(size)
+            if len(buf) < size:
+                break
+            yield idx, np.frombuffer(buf, dtype=np.uint8).reshape(h, w, 3)
+    finally:
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
+        proc.kill()
+        proc.wait()
+
+
+def face_track_timeline(video_path, start, end, target_ratio=9 / 16):
+    """Smart Crop berbasis shot.
+    1) Analisis setiap frame (25 fps, 480 px): cut kamera dideteksi dari beda frame berurutan, jadi pergantian
+       posisi crop jatuh tepat di cut, bukan di tengah shot.
+    2) Tiap 0,5 dtk: deteksi wajah (MediaPipe/YuNet/Haar bila ada), badan (Haar upperbody/HOG bila ada),
+       saliency; gerak dikumpulkan dari setiap frame.
+    3) Per shot pakai bukti terkuat: median wajah > median badan > pusat gerak > saliency > tengah frame.
+       Alasan tiap shot dicetak ke log [SmartCrop].
+    Return (timeline [(t_akhir, x, y, zoom)], duo) atau (None, False) bila OpenCV/video tidak tersedia."""
     try:
         import cv2
     except ImportError:
         return None, False
     try:
-        cascade_cls = getattr(cv2, "CascadeClassifier", None)
-        haar_dir = getattr(getattr(cv2, "data", None), "haarcascades", "")
-        frontal = cascade_cls(haar_dir + "haarcascade_frontalface_default.xml") if (cascade_cls and haar_dir) else None
-        profile = cascade_cls(haar_dir + "haarcascade_profileface.xml") if (cascade_cls and haar_dir) else None
-        upper = cascade_cls(haar_dir + "haarcascade_upperbody.xml") if (cascade_cls and haar_dir) else None
-        if frontal is not None and frontal.empty():
-            frontal = None
-        if profile is not None and profile.empty():
-            profile = None
-        if upper is not None and upper.empty():
-            upper = None
-
-        cap = cv2.VideoCapture(str(video_path))
-        if not cap.isOpened():
-            return None, False
-
         dur = max(1.0, float(end) - float(start))
-        n_samples = int(min(28, max(12, round(dur / 1.4))))
-        audio_e = _sample_audio_energy(video_path, start, dur, n_samples)
-        shots = []  # [{"t0": float, "t1": float, "pts": [(cx, cy), ...], "all_x": [float, ...]}]
-        duo_votes, total = 0, 0
-        prev_small, prev_hist, prev_edges = None, None, None
-        yunet = None
-        mp_det = _mediapipe_detector()
+        det = _smartcrop_detectors(cv2)
         clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)) if hasattr(cv2, "createCLAHE") else None
-        left_energy_sum, right_energy_sum = 0.0, 0.0
-
-        # --- PASS 1: Deteksi Scene Cut (Histogram + Structural/Edge Diff) & kumpulkan wajah per shot ---
-        for i in range(n_samples):
-            t0_s = dur * i / n_samples
-            t1_s = dur * (i + 1) / n_samples
-            t_rel = (t0_s + t1_s) * 0.5
-            t = float(start) + t_rel
-            cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
-            ok, frame = cap.read()
-            if not ok:
-                continue
-            total += 1
-            h, w = frame.shape[:2]
-            sw = 480
-            sh_ = max(90, int(round(h * sw / max(1, w))))
-            small_bgr = cv2.resize(frame, (sw, sh_))
-            small = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2GRAY)
-            small_eq = clahe.apply(small) if clahe is not None else small
-            if clahe is not None:
-                ycrcb = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2YCrCb)
-                ycrcb[:, :, 0] = clahe.apply(ycrcb[:, :, 0])
-                det_bgr = cv2.cvtColor(ycrcb, cv2.COLOR_YCrCb2BGR)
+        step = max(1, int(round(_SC_SAMPLE_SEC * _SC_FPS)))
+        yunet = None
+        mafd, motcols, samples = [], [], {}
+        prev_small, sw, sh_ = None, 0, 0
+        for idx, frame in _iter_analysis_frames(video_path, start, dur):
+            sh_, sw = frame.shape[:2]
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            small = cv2.resize(gray, (160, max(2, int(160 * sh_ / sw))), interpolation=cv2.INTER_AREA)
+            if prev_small is None:
+                mafd.append(0.0)
+                motcols.append(np.zeros((2, small.shape[1]), dtype=np.float32))
             else:
-                det_bgr = small_bgr
-
-            hsv = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2HSV)
-            hist = cv2.calcHist([hsv], [0, 1], None, [12, 8], [0, 180, 0, 256])
-            cv2.normalize(hist, hist)
-            edges = cv2.Canny(small, 60, 150) if hasattr(cv2, "Canny") else small
-            is_cut = False
-            if prev_hist is not None and prev_small is not None and prev_small.shape == small.shape:
-                h_diff = cv2.compareHist(prev_hist, hist, cv2.HISTCMP_BHATTACHARYYA)
-                px_diff = float(cv2.absdiff(prev_small, small).mean())
-                ed_diff = float(cv2.absdiff(prev_edges, edges).mean()) if prev_edges is not None else 0.0
-                if h_diff > 0.12 or px_diff > 10.0 or ed_diff > 10.0:
-                    is_cut = True
-            prev_hist = hist
-            prev_edges = edges
-
-            if not shots or is_cut:
-                shots.append({"t0": t0_s, "t1": t1_s, "pts": [], "fb_pts": [], "all_x": [], "sizes": []})
-            else:
-                shots[-1]["t1"] = t1_s
-
-            if yunet is None:
-                yunet = _yunet_detector(cv2, sw, sh_)
-
-            faces = []
-            if mp_det is not None:
-                try:
-                    rgb = cv2.cvtColor(det_bgr, cv2.COLOR_BGR2RGB)
-                    res = mp_det.process(rgb)
-                    for det in (getattr(res, "detections", None) or []):
-                        bb = det.location_data.relative_bounding_box
-                        fx, fy = int(bb.xmin * sw), int(bb.ymin * sh_)
-                        fw, fh = int(bb.width * sw), int(bb.height * sh_)
-                        if fw >= 18 and fh >= 18:
-                            faces.append((max(0, fx), max(0, fy), fw, fh))
-                except Exception:
-                    pass
-            if not faces and yunet is not None:
-                try:
-                    _, yfaces = yunet.detect(det_bgr)
-                    if yfaces is not None:
-                        for yf in yfaces:
-                            if int(yf[2]) >= 18 and int(yf[3]) >= 18:
-                                faces.append((int(yf[0]), int(yf[1]), int(yf[2]), int(yf[3])))
-                except Exception:
-                    pass
-            if not faces:
-                min_sz = (max(20, int(sw * 0.045)), max(20, int(sw * 0.045)))
-                if frontal is not None:
-                    faces.extend(frontal.detectMultiScale(small_eq, 1.12, 3, minSize=min_sz))
-                if profile is not None:
-                    faces.extend(profile.detectMultiScale(small_eq, 1.12, 3, minSize=min_sz))
-                    flipped = cv2.flip(small_eq, 1)
-                    for fx, fy, fw, fh in profile.detectMultiScale(flipped, 1.12, 3, minSize=min_sz):
-                        faces.append((sw - fx - fw, fy, fw, fh))
-                if not faces and upper is not None:
-                    for ux, uy, uw, uh in upper.detectMultiScale(small_eq, 1.12, 3, minSize=(40, 40)):
-                        faces.append((ux + uw // 4, uy, uw // 2, uh // 2))
-                faces = _merge_faces(faces)
-
-            # Saring deteksi palsu di tepi paling bawah meja / tablet
-            faces = [f for f in faces if (f[1] + f[3] * 0.36) / sh_ <= 0.72]
-
-            if prev_small is not None and prev_small.shape == small.shape and not is_cut:
-                d_lr = cv2.absdiff(prev_small, small)
-                y_lim = int(sh_ * 0.80)
-                left_energy_sum += float(d_lr[:y_lim, int(sw * 0.05):int(sw * 0.45)].mean())
-                right_energy_sum += float(d_lr[:y_lim, int(sw * 0.55):int(sw * 0.95)].mean())
-
-            if len(faces) >= 2:
-                big = sorted(faces, key=lambda f: f[2] * f[3], reverse=True)[:2]
-                c1 = (big[0][0] + big[0][2] / 2.0) / sw
-                c2 = (big[1][0] + big[1][2] / 2.0) / sw
-                if abs(c1 - c2) > 0.20:
-                    duo_votes += 1
-                chosen = big[0]
-                if prev_small is not None and prev_small.shape == small.shape and not is_cut:
-                    diff = cv2.absdiff(prev_small, small)
-                    ae_boost = 1.0 + 0.6 * audio_e[min(i, len(audio_e) - 1)]
-                    best_m = -1.0
-                    for fx, fy, fw, fh in big:
-                        x0, x1 = max(0, fx), min(sw, fx + fw)
-                        my0, my1 = max(0, fy + fh // 2), min(sh_, fy + fh)
-                        hy0, hy1 = max(0, fy), min(sh_, fy + fh)
-                        m_roi = diff[my0:my1, x0:x1]
-                        h_roi = diff[hy0:hy1, x0:x1]
-                        m_score = float(m_roi.mean()) if m_roi.size else 0.0
-                        h_score = float(h_roi.mean()) if h_roi.size else 0.0
-                        score = (0.7 * m_score + 0.3 * h_score) * ae_boost
-                        if score > best_m:
-                            best_m = score
-                            chosen = (fx, fy, fw, fh)
-                cx = (chosen[0] + chosen[2] / 2.0) / sw
-                cy = (chosen[1] + chosen[3] * 0.36) / sh_
-                fw_n = chosen[2] / float(sw)
-                # Jika posisi/ukuran wajah melompat drastis (wide -> close-up), paksa cut baru
-                if shots[-1]["pts"] and (abs(cx - shots[-1]["pts"][-1][0]) >= 0.18 or (
-                    shots[-1]["sizes"] and max(fw_n, shots[-1]["sizes"][-1]) / max(1e-4, min(fw_n, shots[-1]["sizes"][-1])) >= 1.6
-                )):
-                    shots[-1]["t1"] = t0_s
-                    shots.append({"t0": t0_s, "t1": t1_s, "pts": [], "all_x": [], "sizes": []})
-                shots[-1]["pts"].append((cx, cy))
-                shots[-1]["sizes"].append(fw_n)
-                shots[-1]["all_x"].extend([c1, c2])
-            elif len(faces) == 1:
-                fx, fy, fw, fh = faces[0]
-                cx = (fx + fw / 2.0) / sw
-                cy = (fy + fh * 0.36) / sh_
-                fw_n = fw / float(sw)
-                if shots[-1]["pts"] and (abs(cx - shots[-1]["pts"][-1][0]) >= 0.18 or (
-                    shots[-1]["sizes"] and max(fw_n, shots[-1]["sizes"][-1]) / max(1e-4, min(fw_n, shots[-1]["sizes"][-1])) >= 1.6
-                )):
-                    shots[-1]["t1"] = t0_s
-                    shots.append({"t0": t0_s, "t1": t1_s, "pts": [], "all_x": [], "sizes": []})
-                shots[-1]["pts"].append((cx, cy))
-                shots[-1]["sizes"].append(fw_n)
-                shots[-1]["all_x"].append(cx)
-            else:
-                fb_pt = _subject_fallback_pt(cv2, small_bgr, small, prev_small, sw, sh_, is_cut)
-                if fb_pt is not None:
-                    if shots[-1]["fb_pts"] and abs(fb_pt[0] - shots[-1]["fb_pts"][-1][0]) >= 0.18:
-                        shots[-1]["t1"] = t0_s
-                        shots.append({"t0": t0_s, "t1": t1_s, "pts": [], "fb_pts": [], "all_x": [], "sizes": []})
-                    shots[-1]["fb_pts"].append(fb_pt)
-
+                d = cv2.absdiff(prev_small, small)
+                mafd.append(float(d.mean()))
+                d = d.astype(np.float32)
+                d[d < 8.0] = 0.0
+                hh = d.shape[0]
+                # [0] = pita atas (kepala), [1] = pita penuh. Gerak tangan biasanya di bawah, kepala di atas.
+                motcols.append(np.stack([d[int(hh * 0.06):int(hh * 0.50)].mean(axis=0),
+                                         d[int(hh * 0.06):int(hh * 0.80)].mean(axis=0)]))
             prev_small = small
-
-        cap.release()
-        if mp_det is not None:
-            try:
-                mp_det.close()
-            except Exception:
-                pass
-        if not shots:
+            if idx % step:
+                continue
+            if yunet is None:
+                yunet = _yunet_detector(cv2, sw, sh_) or False
+            gray_eq = clahe.apply(gray) if clahe is not None else gray
+            faces = _detect_faces(cv2, det, yunet or None, frame, gray_eq, sw, sh_)
+            bodies = [] if faces else _detect_bodies(cv2, det, frame, gray_eq, sw, sh_)
+            samples[idx] = {
+                "faces": [((x + w / 2.0) / sw, (y + h * 0.36) / sh_, x / sw, (x + w) / sw) for x, y, w, h in faces],
+                "bodies": [((x + w / 2.0) / sw, (y + h * 0.18) / sh_) for x, y, w, h in bodies],
+                "sal": _saliency_columns(cv2, gray),
+            }
+        n = len(mafd)
+        if n == 0:
             return None, False
 
-        # --- PASS 2: Kunci 1 Median Anchor tetap per shot (tanpa drift) ---
-        anchors = []  # [(anchor_x, anchor_y) atau None]
-        for sh_item in shots:
-            pts = sh_item["pts"] or sh_item.get("fb_pts") or []
-            if pts:
-                xs = [p[0] for p in pts]
-                ys = [p[1] for p in pts]
-                ax = _median_no_outliers(xs)
-                ay = _median_no_outliers(ys)
-                # Jika shot ini punya 2 pembicara di kiri & kanan, hindari dead-center (0.42..0.58)
-                l_pts = [p for p in pts if p[0] < 0.42]
-                r_pts = [p for p in pts if p[0] > 0.58]
-                if l_pts and r_pts and 0.42 <= ax <= 0.58:
-                    win_pts = l_pts if len(l_pts) >= len(r_pts) else r_pts
-                    ax = _median_no_outliers([p[0] for p in win_pts])
-                    ay = _median_no_outliers([p[1] for p in win_pts])
-                anchors.append((ax, max(0.22, min(0.70, ay))))
+        # --- cut kamera: beda frame berurutan jauh di atas gerak normal ---
+        med = float(np.median(mafd[1:])) if n > 1 else 0.0
+        thr = max(20.0, 6.0 * med)
+        cut_idx = [i for i in range(1, n) if mafd[i] > thr]
+        bounds = [0] + cut_idx + [n]
+        shots = []
+        for a, b in zip(bounds, bounds[1:]):
+            if b <= a:
+                continue
+            if shots and (b - a) / _SC_FPS < _SC_MIN_SHOT_SEC:
+                shots[-1][1] = b  # kilatan pendek: ikut shot sebelumnya
+                continue
+            shots.append([a, b])
+
+        win = min(1.0, float(target_ratio) * sh_ / max(1, sw)) if sw else 0.3164
+        segs, duo_votes, total, all_x = [], 0, 0, []
+        for a, b in shots:
+            face_obs, body_pts = [], []
+            mot = np.sum(motcols[a + 1:b], axis=0) if b - a > 1 else None
+            sal_sum, n_smp = None, 0
+            for i in range(a, b):
+                smp = samples.get(i)
+                if not smp:
+                    continue
+                total += 1
+                n_smp += 1
+                fl = smp["faces"]
+                if len(fl) >= 2:
+                    pair = sorted(fl, key=lambda f: f[3] - f[2], reverse=True)[:2]
+                    if abs(pair[0][0] - pair[1][0]) > 0.20:
+                        duo_votes += 1
+                all_x.extend(f[0] for f in sorted(fl, key=lambda f: f[3] - f[2], reverse=True)[:2])
+                face_obs.extend(fl)
+                body_pts.extend(smp["bodies"])
+                sal_sum = smp["sal"] if sal_sum is None else sal_sum + smp["sal"]
+            # pembicara aktif = orang (kelompok wajah) dengan gerak kepala terbanyak sepanjang shot
+            faces_pts = _pick_face_cluster(face_obs, None if mot is None else mot[0], n_smp)
+            ax, ay, why = _shot_anchor(faces_pts, body_pts, mot, sal_sum, win)
+            ax = max(0.0, min(1.0, float(ax)))
+            ay = max(0.0, min(1.0, float(ay)))
+            zoom = _headroom_zoom(ay) if why.startswith(("wajah", "badan")) else 1.0
+            t0 = max(0.0, (a - 0.5) / _SC_FPS) if a else 0.0
+            t1 = (b - 0.5) / _SC_FPS if b < n else dur
+            segs.append([t0, t1, ax, ay, zoom, why])
+
+        # gabung shot bersebelahan yang posisinya praktis sama, lalu batasi jumlah segmen ekspresi FFmpeg
+        merged = []
+        for sg in segs:
+            if merged and abs(merged[-1][2] - sg[2]) < 0.03 and abs(merged[-1][3] - sg[3]) < 0.03:
+                merged[-1][1] = sg[1]
             else:
-                anchors.append(None)
+                merged.append(list(sg))
+        merged = _limit_segments(merged)
+        merged[-1][1] = dur
 
-        # Warisi anchor dari shot valid terdekat untuk shot pendek tanpa wajah
-        valid_idxs = [idx for idx, a in enumerate(anchors) if a is not None]
-        if valid_idxs:
-            for idx, a in enumerate(anchors):
-                if a is None:
-                    mid = (shots[idx]["t0"] + shots[idx]["t1"]) * 0.5
-                    nearest = min(
-                        valid_idxs,
-                        key=lambda vi: abs(((shots[vi]["t0"] + shots[vi]["t1"]) * 0.5) - mid),
-                    )
-                    anchors[idx] = anchors[nearest]
-        else:
-            # Tidak ada wajah di seluruh klip: pakai sisi energi gerak terkuat (JANGAN 0.5 / 0.0 / 1.0)
-            fb = (0.28, 0.40) if left_energy_sum >= right_energy_sum else (0.72, 0.40)
-            anchors = [fb for _ in shots]
+        det_names = [k for k in ("mediapipe", "frontal", "profile", "upper", "hog") if det.get(k) is not None]
+        if yunet:
+            det_names.insert(0, "yunet")
+        print(f"[SmartCrop] OpenCV {getattr(cv2, '__version__', '?')} detektor={det_names or 'tidak ada'} "
+              f"frame={n} cut={len(cut_idx)} shot={len(shots)} segmen={len(merged)}", flush=True)
+        if not det_names:
+            print("[SmartCrop] tidak ada detektor wajah/badan di OpenCV ini (OpenCV 5 tanpa Haar/HOG, "
+                  "model YuNet belum ada) -> posisi dari gerak/saliency", flush=True)
+        for sg in merged:
+            print(f"[SmartCrop]   {sg[0]:6.2f}-{sg[1]:6.2f}s x={sg[2]:.3f} y={sg[3]:.3f} zoom={sg[4]:.2f} "
+                  f"alasan={sg[5]}", flush=True)
 
-        # Kunci tepat di titik median wajah tiap shot (tanpa offset buatan)
-        timeline = []
-        for sh_item, (ax, ay) in zip(shots, anchors):
-            lx = max(0.0, min(1.0, float(ax)))
-            ly = max(0.0, min(1.0, float(ay)))
-            lz = _headroom_zoom(ly)
-            if timeline and abs(timeline[-1][1] - lx) < 0.03 and abs(timeline[-1][2] - ly) < 0.03:
-                timeline[-1] = (sh_item["t1"], timeline[-1][1], timeline[-1][2], timeline[-1][3])
-            else:
-                timeline.append((sh_item["t1"], lx, ly, lz))
-
-        last = timeline[-1]
-        timeline[-1] = (dur, last[1], last[2], last[3])
-
-        all_x_flat = [x for sh_item in shots for x in sh_item["all_x"]]
+        timeline = [(sg[1], sg[2], sg[3], sg[4]) for sg in merged]
         duo = (duo_votes >= max(2, total // 3)) or (
-            sum(1 for x in all_x_flat if x < 0.42) >= 2 and sum(1 for x in all_x_flat if x > 0.58) >= 2
+            sum(1 for x in all_x if x < 0.42) >= 2 and sum(1 for x in all_x if x > 0.58) >= 2
         )
         return timeline, duo
     except Exception:
+        logger.warning("Smart crop gagal, video di-crop ke tengah", exc_info=True)
         return None, False
 
 
