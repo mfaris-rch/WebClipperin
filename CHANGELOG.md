@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.1 (2026-12-15)
+
+Perbaikan dari render ulang 3 klip nyata (bukti di [`EVAL-10-VIDEO.md`](EVAL-10-VIDEO.md)). Tidak ada fitur baru.
+
+- **Smart Crop:** OpenCV 5 tidak punya detektor wajah Haar/HOG, sehingga crop jatuh ke titik buta 0,28. Sekarang
+  cut kamera dideteksi per frame dan tiap bidikan memakai bukti terkuat (wajah, badan, gerak kepala, saliency,
+  tengah frame). Masih bisa meleset pada dua orang berdekatan atau pembicara yang bergeser di tengah bidikan.
+- **API `crop_x` (0.0–1.0)** di `/api/render` dan `/api/render-nle` untuk posisi crop manual; kontraknya di `CLAUDE.md`.
+- **Frame pacing:** jalur NLE tidak lagi memaksa 30 fps; semua render memakai CFR sama dengan fps sumber.
+- **Subtitle:** satu baris per event, highlight hormozi tanpa mengubah ukuran huruf, tanpa kedip antar kata.
+
 ## v3.0 (2026-12-15)
 
 Rilis portofolio. Audit pra-rilis ditutup (22 dari 25 temuan diperbaiki, lihat `v3.0-rc1` di bawah), lalu
