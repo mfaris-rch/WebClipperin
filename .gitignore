@@ -1,4 +1,7 @@
 .env
+# AUDIT-F19: varian .env (.env.local, .env.production, ...) juga rahasia; contoh tetap di-track
+.env.*
+!.env.example
 .venv/
 __pycache__/
 *.pyc
