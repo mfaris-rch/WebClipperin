@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.0.2 (2026-12-15)
+
+Deteksi wajah untuk Smart Crop dihidupkan lagi (OpenCV 5 tidak punya detektor wajah bawaan). Bukti di
+[`EVAL-10-VIDEO.md`](EVAL-10-VIDEO.md) bagian R4. Tidak ada fitur baru.
+
+- **Model YuNet ter-bundel** di `app/models/` (`face_detection_yunet_2023mar.onnx`, dari `opencv/opencv_zoo`,
+  lisensi MIT). Smart Crop memakainya sebagai bukti wajah; bila model hilang atau rusak, rantai lama jalan
+  tanpa error.
+- **Podcast membaik:** pembicara ada di bingkai di semua detik, termasuk saat dua orang berdekatan.
+- **TED dan berita sama:** hasilnya tidak berubah dibanding v3.0.1. Durasi, jumlah frame, CFR, dan audio identik.
+- **Batasan yang masih terbuka:** terbukti pada 3 klip saja. YuNet bisa gagal pada wajah berkacamata atau tertutup
+  mikrofon, pembicara yang bergeser di tengah bidikan panjang masih bisa mendekati tepi, dan pemilihan pembicara
+  di antara dua wajah masih dari gerak kepala, bukan suara.
+
 ## v3.0.1 (2026-12-15)
 
 Perbaikan dari render ulang 3 klip nyata (bukti di [`EVAL-10-VIDEO.md`](EVAL-10-VIDEO.md)). Tidak ada fitur baru.
