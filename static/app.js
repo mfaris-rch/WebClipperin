@@ -125,6 +125,12 @@ function esc(s) {
     m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 }
 
+// AUDIT-F21: URL dari feed luar hanya boleh http(s); "javascript:" dll. jadi "#".
+function safeUrl(u) {
+  const s = String(u == null ? "" : u).trim();
+  return /^https?:\/\//i.test(s) ? s : "#";
+}
+
 function fmt(s) {
   s = Math.max(0, Number(s) || 0);
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = Math.floor(s % 60);
@@ -3887,7 +3893,7 @@ function renderViralVideoGrid() {
         '<div class="vv-meta">' + esc(v.channel || pLbl) + " · " + esc(v.published_at || "") + "</div>" +
         '<div class="vv-actions">' +
           (v.is_reference
-            ? '<a class="primary sm vv-btn-cut" href="' + esc(v.url) + '" target="_blank" rel="noopener noreferrer">Buka Tagar ' + esc(pLbl) + "</a>"
+            ? '<a class="primary sm vv-btn-cut" href="' + esc(safeUrl(v.url)) + '" target="_blank" rel="noopener noreferrer">Buka Tagar ' + esc(pLbl) + "</a>"
             : '<button type="button" class="primary sm vv-btn-cut">' + ico("scissors", "ico ico-sm") + " Potong / Analisis Klip</button>") +
           (canComp ? '<button type="button" class="ghost sm vv-btn-comp">+ Kompilasi</button>' : "") +
           '<button type="button" class="ghost sm vv-btn-ig" title="Buat Ide IG">' + ico("lightbulb", "ico ico-sm") + " Ide IG</button>" +
@@ -3905,8 +3911,9 @@ function renderViralVideoGrid() {
             embed = pr.embed_url || "";
           } catch {}
         }
+        embed = safeUrl(embed) === "#" ? "" : embed;
         if (!embed) {
-          window.open(v.url, "_blank", "noopener");
+          if (safeUrl(v.url) !== "#") window.open(safeUrl(v.url), "_blank", "noopener");
           return;
         }
         const box = document.createElement("div");
@@ -3986,7 +3993,7 @@ function renderTrendingList(items) {
     card.className = "tr-card";
     const isYt = item.source === "YouTube";
     const artsHtml = (item.related_articles || []).slice(0, 2).map(a =>
-      '<a class="tr-art-link" href="' + esc(a.url || "#") + '" target="_blank" rel="noopener noreferrer" title="' + esc(a.title) + '">' +
+      '<a class="tr-art-link" href="' + esc(safeUrl(a.url)) + '" target="_blank" rel="noopener noreferrer" title="' + esc(a.title) + '">' +
         esc(a.media || "Sumber") + " (" + esc(a.date || item.published_at) + "): " + esc(a.title) +
       "</a>"
     ).join("");
@@ -4073,11 +4080,11 @@ $("btn-tr-threads").onclick = async () => {
     const rows = (data.items || []).map(it =>
       '<div class="tr-thread-row">' +
         '<span>' + esc(it.snippet) + ' <span class="muted">(' + esc(it.author) + " · " + esc(it.date) + ")</span></span>" +
-        '<a href="' + esc(it.url) + '" target="_blank" rel="noopener noreferrer">Buka</a>' +
+        '<a href="' + esc(safeUrl(it.url)) + '" target="_blank" rel="noopener noreferrer">Buka</a>' +
       "</div>"
     ).join("");
     box.innerHTML =
-      '<div class="muted small">' + esc(data.note || "") + ' · <a href="' + esc(data.threads_search_url || "#") + '" target="_blank" rel="noopener noreferrer" style="color:var(--sky)">Cari langsung di Threads</a></div>' +
+      '<div class="muted small">' + esc(data.note || "") + ' · <a href="' + esc(safeUrl(data.threads_search_url)) + '" target="_blank" rel="noopener noreferrer" style="color:var(--sky)">Cari langsung di Threads</a></div>' +
       rows;
   } catch (e) {
     showErr($("tr-error"), e.message);
@@ -4113,7 +4120,7 @@ async function generateIgFromTopic(item, btn) {
       '<div class="tr-slide-item"><b>Slide ' + s.slide + " — " + esc(s.title) + '</b><div class="muted" style="margin-top:3px">' + esc(s.body) + "</div></div>"
     ).join("");
     const srcHtml = (res.sources_used || []).map(s =>
-      '<div>• <a href="' + esc(s.url || "#") + '" target="_blank" rel="noopener noreferrer" style="color:var(--sky)">' +
+      '<div>• <a href="' + esc(safeUrl(s.url)) + '" target="_blank" rel="noopener noreferrer" style="color:var(--sky)">' +
         esc(s.media) + " (" + esc(s.date) + "): " + esc(s.title) + "</a></div>"
     ).join("") || '<div class="muted small">Belum ada artikel sumber terlampir — verifikasi sumber resmi sebelum posting.</div>';
 
