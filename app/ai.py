@@ -162,6 +162,8 @@ Kembalikan JSON persis seperti format:
 Aturan:
 - Kategori valid: Viral, Educational, Funny, Emotional, Surprising, Story, Advice.
 - reason: WAJIB 1 kalimat singkat & jelas (maks 22 kata). Bahasa Indonesia dulu; jika transkrip seluruhnya Inggris boleh Bahasa Indonesia natural atau Inggris.
+- Kandidat yang isinya iklan, sponsor, atau promosi kanal/aplikasi/media yang BUKAN isi utama video
+  (mis. "download aplikasi kami", "cara install aplikasi kanal ini", "subscribe", "link di deskripsi"): skor maks 20.
 - Nilai setiap index kandidat yang diberikan.
 
 Kandidat:
