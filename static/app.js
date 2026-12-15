@@ -652,7 +652,12 @@ async function openProject(pid, preloaded) {
     '<div class="muted small">' + esc(info.uploader || "") +
     (dur > 0 ? " · " + fmt(dur) : "") +
     " · transkrip: " + esc(data.transcript_source || "-") +
-    " · mode: " + esc(data.ai_mode || "lite") + "</div>" +
+    " · mode: " + esc(data.ai_mode || "lite") + (data.ai_note ? " (cadangan)" : "") + "</div>" +
+    // EVAL-10 #6: Gemini gagal -> klip dinilai LITE; wajib terlihat, bukan diam-diam
+    (data.ai_note
+      ? '<div class="small ai-fallback-note" role="status" style="color:#FCD34D;margin-top:3px">' +
+        ico("alert", "ico ico-sm") + " " + esc(data.ai_note) + "</div>"
+      : "") +
     (data.transcript_source === "audio+heatmap"
       ? '<div class="muted small" style="color:#FCD34D;margin-top:3px">' +
         esc(tNote || "Transkrip kosong (audio+heatmap) — subtitle karaoke tidak tersedia tanpa caption/Whisper.") + "</div>"

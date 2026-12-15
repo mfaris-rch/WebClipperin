@@ -8,12 +8,18 @@
 import json
 import logging
 import re
+import time
 import urllib.error
 import urllib.request
 
 from . import config
 
 logger = logging.getLogger("clipku.ai")
+
+# EVAL-10 #6: error sementara (kuota/server sibuk/timeout/koneksi) dicoba ulang 1x dengan jeda
+# sebelum turun ke LITE. Error permanen (400/401/403/404) tidak dicoba ulang.
+GEMINI_RETRY_STATUS = {429, 500, 502, 503, 504}
+GEMINI_RETRY_DELAY = 2.0
 
 SYSTEM_ID = (
     "Kamu adalah ahli strategi video pendek (Shorts/Reels/TikTok) berbahasa Indonesia. "
@@ -45,39 +51,43 @@ def _post_gemini(system, user, max_tokens=1100, timeout=60):
             "X-goog-api-key": key,
         },
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            body = json.loads(r.read().decode("utf-8"))
-        parts = (((body.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or []
-        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
-        if text:
-            config.set_gemini_status(True, f"Terhubung ({model})")
-            return text
-        config.set_gemini_status(False, f"Respon Gemini kosong ({model})")
-        logger.warning("Gemini API returned empty response for model=%s", model)
-        return None
-    except urllib.error.HTTPError as e:
-        code = getattr(e, "code", 0)
-        reason_map = {
-            400: "Request tidak valid",
-            401: "API key salah / tidak sah",
-            403: "Akses ditolak / API key tidak diizinkan",
-            404: f"Model '{model}' tidak ditemukan",
-            429: "Kuota / rate limit habis",
-        }
-        msg = f"HTTP {code}: {reason_map.get(code, str(getattr(e, 'reason', 'error')))}"
+    for attempt in (1, 2):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                body = json.loads(r.read().decode("utf-8"))
+            parts = (((body.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or []
+            text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+            if text:
+                config.set_gemini_status(True, f"Terhubung ({model})")
+                return text
+            config.set_gemini_status(False, f"Respon Gemini kosong ({model})")
+            logger.warning("Gemini API returned empty response for model=%s", model)
+            return None
+        except urllib.error.HTTPError as e:
+            code = getattr(e, "code", 0)
+            reason_map = {
+                400: "Request tidak valid",
+                401: "API key salah / tidak sah",
+                403: "Akses ditolak / API key tidak diizinkan",
+                404: f"Model '{model}' tidak ditemukan",
+                429: "Kuota / rate limit habis",
+            }
+            msg = f"HTTP {code}: {reason_map.get(code, str(getattr(e, 'reason', 'error')))}"
+            retry = code in GEMINI_RETRY_STATUS
+        except OSError as e:  # TimeoutError, URLError (DNS/koneksi), socket error
+            msg = ("Timeout menghubungi Gemini API" if isinstance(e, TimeoutError)
+                   else f"Koneksi Gemini gagal: {type(e).__name__}")
+            retry = True
+        except Exception as e:
+            msg = f"Koneksi Gemini gagal: {type(e).__name__}"
+            retry = False
+        if retry and attempt == 1:
+            logger.warning("Gemini API error (%s) model=%s, coba ulang 1x dalam %.0f dtk",
+                           msg, model, GEMINI_RETRY_DELAY)
+            time.sleep(GEMINI_RETRY_DELAY)
+            continue
         config.set_gemini_status(False, msg)
         logger.warning("Gemini API error (%s) model=%s", msg, model)
-        return None
-    except TimeoutError:
-        msg = "Timeout menghubungi Gemini API"
-        config.set_gemini_status(False, msg)
-        logger.warning("Gemini API timeout model=%s", model)
-        return None
-    except Exception as e:
-        msg = f"Koneksi Gemini gagal: {type(e).__name__}"
-        config.set_gemini_status(False, msg)
-        logger.warning("Gemini API failed (%s) model=%s", type(e).__name__, model)
         return None
 
 

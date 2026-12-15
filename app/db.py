@@ -52,7 +52,8 @@ def save_project(video_id, url, info, clips, segments, transcript_source, status
              json.dumps(segments, ensure_ascii=False), transcript_source, now,
              json.dumps({"id": info.get("id"), "webpage_url": info.get("webpage_url"),
                          "heatmap": info.get("heatmap") or [],
-                         "transcript_note": info.get("transcript_note", "")}, ensure_ascii=False),
+                         "transcript_note": info.get("transcript_note", ""),
+                         "ai_note": info.get("ai_note", "")}, ensure_ascii=False),
              project_type),
         )
     return pid
@@ -87,6 +88,7 @@ def get_project(pid):
         "webpage_url": extra.get("webpage_url") or d.get("url"),
         "heatmap": extra.get("heatmap") or [],
         "transcript_note": extra.get("transcript_note", ""),
+        "ai_note": extra.get("ai_note", ""),  # EVAL-10 #6: alasan turun ke LITE
     }
     return d
 

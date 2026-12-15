@@ -363,6 +363,17 @@ def _save_watermark_image(data_url, vid):
 
 # ---------- analyze ----------
 
+def _ai_fallback_note():
+    """EVAL-10 #6: mode FULL dicoba tetapi AI gagal, jadi klip dinilai LITE. Kalimat untuk UI (tanpa rahasia)."""
+    if config.ai_provider() == "gemini":
+        ok, status = config.get_gemini_status()
+        who, why = "Gemini", (f" ({status})" if (not ok and status) else "")
+    else:
+        who, why = "AI", ""
+    return (f"{who} gagal menilai klip{why}, jadi klip dinilai mode cadangan (LITE), bukan {who}. "
+            "Analisis ulang nanti untuk mencoba lagi.")
+
+
 def do_analyze(jid, url):
     try:
         settings = config.get_settings()
@@ -427,6 +438,8 @@ def do_analyze(jid, url):
                     ai_provider = prov
             except Exception:
                 logger.warning("Rerank AI gagal (analisis %s), fallback ke mode Lite", vid, exc_info=True)
+            if ai_mode != "full":
+                info["ai_note"] = _ai_fallback_note()
 
         setp(jid, 90, "Menyimpan project...")
         if source == "audio+heatmap" and svc.last_note:
@@ -443,6 +456,7 @@ def do_analyze(jid, url):
                 "transcript_note": info.get("transcript_note", ""),
                 "ai_mode": ai_mode,
                 "ai_provider": ai_provider,
+                "ai_note": info.get("ai_note", ""),
                 "clips": clips,
                 "n_segments": len(segments),
             },
@@ -524,6 +538,8 @@ def do_analyze_upload(jid, vid, video_path: Path, title: str):
                     ai_provider = prov
             except Exception:
                 logger.warning("Rerank AI gagal (upload %s), fallback ke mode Lite", vid, exc_info=True)
+            if ai_mode != "full":
+                info["ai_note"] = _ai_fallback_note()
 
         setp(jid, 92, "Menyimpan project...")
         pid = db.save_project(vid, f"upload://{video_path.name}", info, clips, segments, source)
@@ -537,6 +553,7 @@ def do_analyze_upload(jid, vid, video_path: Path, title: str):
                 "transcript_source": source,
                 "ai_mode": ai_mode,
                 "ai_provider": ai_provider,
+                "ai_note": info.get("ai_note", ""),
                 "clips": clips,
                 "n_segments": len(segments),
             },
@@ -1126,6 +1143,8 @@ def do_analyze_demo(jid):
                     ai_mode, ai_provider = "full", prov
             except Exception:
                 logger.warning("Rerank AI gagal (Mode Demo), fallback ke mode Lite", exc_info=True)
+            if ai_mode != "full":
+                info["ai_note"] = _ai_fallback_note()
 
         setp(jid, 92, "Menyimpan project demo...")
         pid = db.save_project(vid, f"upload://{mp4.name}", info, clips, segments, "demo-srt")
@@ -1138,6 +1157,7 @@ def do_analyze_demo(jid):
                 "transcript_source": "demo-srt",
                 "ai_mode": ai_mode,
                 "ai_provider": ai_provider,
+                "ai_note": info.get("ai_note", ""),
                 "clips": clips,
                 "n_segments": len(segments),
             },
@@ -2093,17 +2113,19 @@ def api_project(pid: str):
     proj = db.get_project(pid)
     if not proj:
         raise HTTPException(404, "Project tidak ditemukan.")
-    settings = config.get_settings()
-    ai_mode = "full" if (settings.get("ai_mode") == "full"
-                         and config.ai_configured()) else "lite"
+    info = proj["info"] if isinstance(proj.get("info"), dict) else {}
+    # EVAL-10 #6: mode = cara klip project ini benar-benar dinilai (score_breakdown.mode),
+    # bukan Pengaturan saat ini. Project yang turun ke LITE karena Gemini gagal tidak boleh tampil "full".
+    used = sorted({(c.get("score_breakdown") or {}).get("mode") for c in (proj["clips"] or [])} - {None, "lite"})
     return {
         "project_id": pid,
         "project_type": proj.get("project_type") or "analysis",
         "info": proj["info"],
         "transcript_source": proj["transcript_source"],
-        "transcript_note": (proj["info"] or {}).get("transcript_note", "") if isinstance(proj.get("info"), dict) else "",
-        "ai_mode": ai_mode,
-        "ai_provider": config.ai_provider(),
+        "transcript_note": info.get("transcript_note", ""),
+        "ai_mode": "full" if used else "lite",
+        "ai_provider": used[0] if used else "",
+        "ai_note": info.get("ai_note", ""),
         "clips": proj["clips"],
         "renders": db.list_renders(pid),
     }
