@@ -2,16 +2,11 @@
 __pycache__/
 *.pyc
 .env
+.env.*
+!.env.example
 .git/
-data/*.mp4
-data/*.mov
-data/*.wav
-data/*.webm
-data/*.vtt
-data/*.srt
-data/*.ass
-data/*.jpg
-data/cookies.txt
-data/clipku.db
-data/watermarks/
 tests/
+# AUDIT-F22: data/ hanya runtime (unduhan, upload, model, settings.json, cookies, DB).
+# Image cuma butuh data/eval.json, jadi sisanya tidak ikut ke build context.
+data/*
+!data/eval.json
