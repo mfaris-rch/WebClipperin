@@ -1,0 +1,2 @@
+# Model ONNX = biner: jangan diubah EOL oleh core.autocrlf
+*.onnx binary
