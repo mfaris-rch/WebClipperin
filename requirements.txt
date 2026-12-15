@@ -1,8 +1,13 @@
-fastapi>=0.110
-uvicorn>=0.29
-python-multipart>=0.0.9
+# AUDIT-F15: batas atas versi mayor supaya clone di masa depan tidak rusak oleh breaking change.
+# Teruji (2026-12): fastapi 0.165.1, starlette 1.10.0, uvicorn 0.55.0, python-multipart 0.0.34,
+# numpy 2.5.5, yt-dlp 2026.11.23, Python 3.12.
+fastapi>=0.110,<1
+uvicorn>=0.29,<1
+python-multipart>=0.0.9,<1
+numpy>=1.26,<3
+# yt-dlp sengaja tanpa batas atas: YouTube sering berubah, versi terbaru justru yang paling aman.
+# Bila unduhan gagal: .venv\Scripts\pip install -U yt-dlp
 yt-dlp>=2024.8.6
-numpy>=1.26
 
 # --- OPTIONAL (tidak wajib) ---
 # faster-whisper: hanya bila kamu mengaktifkan "Whisper fallback" /
