@@ -457,29 +457,6 @@ def resolve_preview_stream(url: str) -> dict:
     return {"kind": "external", "embed_url": "", "url": u}
 
 
-def _fetch_youtube_trending(country: str, category: str) -> list[dict]:
-    """Wrapper kompatibilitas untuk item topik YouTube."""
-    vids, _ = _fetch_youtube_viral_videos(country, category)
-    return [
-        {
-            "id": v["id"],
-            "topic": v["title"],
-            "category": v["category"],
-            "source": "YouTube",
-            "traffic_or_views": v["views_text"],
-            "published_at": v["published_at"],
-            "related_articles": [{
-                "title": v["title"],
-                "media": f"YouTube · {v['channel']}",
-                "url": v["url"],
-                "date": v["published_at"],
-            }],
-            "license_note": LICENSE_NOTE,
-        }
-        for v in vids[:6]
-    ]
-
-
 def _x_api_key() -> str:
     return (os.environ.get("X_BEARER_TOKEN") or os.environ.get("TWITTER_BEARER_TOKEN") or "").strip()
 

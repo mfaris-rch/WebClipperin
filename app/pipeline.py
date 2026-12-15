@@ -1517,15 +1517,6 @@ def face_track_timeline(video_path, start, end):
         return None, False
 
 
-def face_track(video_path, start, end):
-    """Kompatibilitas: return (x_norm, duo) posisi median wajah dominan."""
-    timeline, duo = face_track_timeline(video_path, start, end)
-    if not timeline:
-        return None, False
-    xs = sorted(float(item[1]) for item in timeline)
-    return xs[len(xs) // 2], duo
-
-
 # ---------- Deteksi jeda hening ----------
 
 _SILENCE_NOISE = "-32dB"

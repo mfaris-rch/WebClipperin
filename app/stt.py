@@ -115,23 +115,6 @@ class WhisperProvider:
         except Exception:
             return None
 
-    def transcribe_words(self, wav, start, end):
-        """Word-level timestamps untuk karaoke. Mengembalikan None bila gagal."""
-        try:
-            clip_wav = pipeline.DATA / "tmp_clip.wav"
-            dur = max(1.0, end - start)
-            pipeline.sh(["ffmpeg", "-y", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
-                         "-i", str(wav), "-af", "asetpts=PTS-STARTPTS",
-                         "-ar", "16000", "-ac", "1",
-                         "-c:a", "pcm_s16le", str(clip_wav)])
-            raw_words = self.transcribe_words_exact(clip_wav)
-            clip_wav.unlink(missing_ok=True)
-            if not raw_words:
-                return None
-            return [(ws + start, we + start, wt) for ws, we, wt in raw_words]
-        except Exception:
-            return None
-
 
 class SpeechToTextService:
     def __init__(self, whisper_enabled=False):
@@ -156,12 +139,6 @@ class SpeechToTextService:
                 return segs, "whisper"
         self.last_note = reason_box.get("reason") or "Transkrip tidak tersedia; fallback ke audio+heatmap."
         return [], "audio+heatmap"
-
-    def get_words(self, wav, start, end):
-        """Karaoke word-level; None bila whisper tidak aktif/tersedia."""
-        if not self.whisper_enabled:
-            return None
-        return self.whisper.transcribe_words(wav, start, end)
 
     def get_words_from_clip(self, clip_wav):
         """Karaoke word-level langsung pada audio klip yang sudah dipotong (offset 0.00)."""

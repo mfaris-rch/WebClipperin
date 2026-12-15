@@ -437,12 +437,6 @@ def build(path, style="bold", size="M", position="bottom",
     return path
 
 
-# kompatibilitas dengan kode lama
-def words_to_ass(words, path, style="karaoke"):
-    mapping = {"karaoke": "highlight", "box": "bold"}
-    return build(path, style=mapping.get(style, "bold"), words=words)
-
-
 def _srt_time(s):
     s = max(0.0, s)
     h = int(s // 3600); m = int(s % 3600 // 60); sec = int(s % 60)
