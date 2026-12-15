@@ -67,7 +67,10 @@ Render      FFmpeg → MP4 di data/
 
 ### A. Windows (sekali klik)
 
-Butuh **Python 3.10+** dan **FFmpeg** di PATH (`winget install Gyan.FFmpeg`).
+Butuh **Python 3.10+** dan **FFmpeg** di PATH (`winget install Gyan.FFmpeg`). Sangat dianjurkan juga
+**Deno** (`winget install DenoLand.Deno`): yt-dlp memakainya untuk menjawab tantangan JavaScript YouTube.
+Tanpa Deno aplikasi tetap jalan, tetapi yt-dlp memperingatkan bahwa sebagian format bisa hilang, dan
+`run.bat` menampilkan `[PERINGATAN]`.
 
 1. *(Opsional, mode Gemini)* salin `.env.example` menjadi `.env`, isi `GEMINI_API_KEY` dari [Google AI Studio](https://aistudio.google.com/apikey).
 2. Double-click **`run.bat`**, lalu buka **http://localhost:8000**.
@@ -90,12 +93,14 @@ memakai API key-mu dan menghapus riwayat. Kalau sengaja ingin membukanya ke jari
 percaya, ubah `ports` di `docker-compose.yml` menjadi `"8000:8000"`, lalu kembalikan setelah selesai.
 
 > Jalur Docker tidak diuji ulang pada regresi `v3.0-rc1`. Jalur yang diuji adalah `run.bat`.
+> Image Docker belum memasang Deno.
 
 ### C. Linux / macOS
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt opencv-python-headless
+curl -fsSL https://deno.land/install.sh | sh   # dianjurkan (lihat bagian Windows)
 ./run.sh
 ```
 

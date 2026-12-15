@@ -76,6 +76,17 @@ echo   1. Buka cmd lalu ketik: winget install Gyan.FFmpeg
 echo   2. Tutup jendela ini, buka cmd BARU, lalu double-click lagi run.bat
 :ffok
 
+REM yt-dlp memakai Deno untuk menjawab tantangan JavaScript YouTube. Tanpa Deno = peringatan, bukan gagal.
+where deno >nul 2>&1
+if not errorlevel 1 goto :denook
+echo.
+echo [PERINGATAN] Deno belum terpasang. yt-dlp memakainya untuk menjawab tantangan
+echo JavaScript dari YouTube; tanpa Deno sebagian format video bisa tidak tersedia
+echo dan unduhan lebih mudah gagal. Aplikasi tetap jalan. Cara memasang:
+echo   1. Buka cmd lalu ketik: winget install DenoLand.Deno
+echo   2. Tutup jendela ini, buka cmd BARU, lalu double-click lagi run.bat
+:denook
+
 echo.
 echo ============================================================
 echo  ClipKu jalan! Buka di browser:  http://localhost:8000

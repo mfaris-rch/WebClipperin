@@ -18,11 +18,11 @@ class TestRequirementsBounds(unittest.TestCase):
             if ln:
                 name = re.split(r"[<>=!~\[ ;]", ln, maxsplit=1)[0].lower()
                 reqs[name] = ln
-        self.assertEqual(set(reqs), {"fastapi", "uvicorn", "python-multipart", "numpy", "yt-dlp"},
+        self.assertEqual(set(reqs), {"fastapi", "uvicorn", "python-multipart", "numpy", "yt-dlp", "yt-dlp-ejs"},
                          "requirements wajib berubah? (CLAUDE.md: jangan tambah dependency tanpa persetujuan)")
         for name, spec in reqs.items():
             self.assertIn(">=", spec, spec)
-            if name != "yt-dlp":
+            if name not in ("yt-dlp", "yt-dlp-ejs"):  # keduanya harus selalu terbaru (yt-dlp-ejs: EVAL-10 #1)
                 self.assertRegex(spec, r",<\d", f"{name} belum punya batas atas")
 
 
