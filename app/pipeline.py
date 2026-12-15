@@ -786,13 +786,14 @@ def parse_subs(path):
     return _dedup_and_clamp_cues(segs)
 
 
-def load_cached_captions(vid):
-    """Baca file caption .json3/.vtt/.srt yang sudah terunduh di folder data/ untuk vid."""
+def load_cached_captions(vid, prefer=()):
+    """Baca file caption .json3/.vtt/.srt yang sudah terunduh di folder data/ untuk vid.
+    `prefer`: bahasa yang didahulukan (mis. bahasa asli video, EVAL-10 #7)."""
     cands = []
-    for lang in ("id", "id-ID", "id-orig", "en", "en-US", "en-orig"):
+    for lang in (*[p for p in prefer if p], "id", "id-ID", "id-orig", "en", "en-US", "en-orig"):
         for ext in ("json3", "vtt", "srt"):
             p = DATA / f"{vid}.cap.{lang}.{ext}"
-            if p.exists():
+            if p.exists() and p not in cands:
                 cands.append(p)
     for p in sorted(DATA.glob(f"{vid}.cap.*")):
         if p.suffix.lower() in (".json3", ".vtt", ".srt") and p not in cands:
@@ -802,6 +803,43 @@ def load_cached_captions(vid):
         if len(segs) >= 1:
             return segs
     return None
+
+
+def _caption_candidates(subs, auto, vid_lang=""):
+    """Urutan track caption yang dicoba: [(lang, formats, is_auto)].
+
+    EVAL-10 #7: bahasa asli video (info['language']) didahulukan, manual lalu auto-caption aslinya,
+    supaya video Inggris tidak memakai subtitle terjemahan Indonesia (dan sebaliknya).
+    Sesudah itu urutan lama (id -> en). Tanpa info bahasa, hasilnya sama dengan urutan lama."""
+    vid_lang = (vid_lang or "").strip()
+    base = vid_lang.split("-")[0].lower()
+
+    def native(k):
+        return bool(base) and (k.lower() == base or k.lower().startswith(base + "-"))
+
+    pref = []
+    for l in ("id", "id-ID", "id-orig", "en", "en-US", "en-GB", "en-orig", vid_lang,
+              f"{vid_lang}-orig" if vid_lang else ""):
+        if l and l not in pref:
+            pref.append(l)
+    out, seen = [], set()
+
+    def add(lang, pool, is_auto):
+        if lang and lang in pool and (lang, is_auto) not in seen:
+            seen.add((lang, is_auto))
+            out.append((lang, pool[lang], is_auto))
+
+    # 1) bahasa asli: manual, lalu auto-caption (bukan terjemahan, lihat filter tlang= di pemanggil)
+    for k in [vid_lang] + sorted(k for k in subs if native(k)):
+        add(k, subs, False)
+    for k in [vid_lang, f"{vid_lang}-orig" if vid_lang else ""] + sorted(k for k in auto if native(k)):
+        add(k, auto, True)
+    # 2) urutan lama: manual (pref lalu sisanya), lalu auto-caption (pref lalu *-orig)
+    for l in pref + [k for k in subs if k not in pref]:
+        add(l, subs, False)
+    for l in pref + [k for k in auto if k.endswith("-orig") and k not in pref]:
+        add(l, auto, True)
+    return out
 
 
 def fetch_captions(vid, url, reason_out=None):
@@ -821,6 +859,7 @@ def fetch_captions(vid, url, reason_out=None):
     # 1) Ambil daftar track subtitle via yt-dlp extract_info (manual dulu, lalu auto-caption asli)
     info = None
     last_err = None
+    vid_lang = ""
     for strat in ("default", "stealth"):
         try:
             with yt_dlp.YoutubeDL({**_base_opts(None, strat), "skip_download": True}) as ydl:
@@ -834,21 +873,8 @@ def fetch_captions(vid, url, reason_out=None):
         subs = info.get("subtitles") or {}
         auto = info.get("automatic_captions") or {}
         vid_lang = (info.get("language") or "").strip()
-        pref_langs = []
-        for l in ("id", "id-ID", "id-orig", "en", "en-US", "en-GB", "en-orig", vid_lang, f"{vid_lang}-orig" if vid_lang else ""):
-            if l and l not in pref_langs:
-                pref_langs.append(l)
-
-        # Prioritas: manual subtitles -> auto captions tanpa tlang= (hindari 429) -> auto captions lain
-        candidates = []
-        for pool in (subs,):
-            for l in pref_langs + [k for k in pool if k not in pref_langs]:
-                if l in pool:
-                    candidates.append((l, pool[l], False))
-        for pool in (auto,):
-            for l in pref_langs + [k for k in pool if k.endswith("-orig") and k not in pref_langs]:
-                if l in pool:
-                    candidates.append((l, pool[l], True))
+        # Prioritas: bahasa asli -> manual subtitles -> auto captions tanpa tlang= (hindari 429)
+        candidates = _caption_candidates(subs, auto, vid_lang)
 
         for lang, fmts, skip_tlang in candidates:
             for ext in ("json3", "vtt", "srt"):
@@ -879,14 +905,16 @@ def fetch_captions(vid, url, reason_out=None):
             lambda b, s="default": {**_base_opts(b, s),
                        "writesubtitles": True,
                        "writeautomaticsub": True,
-                       "subtitleslangs": ["id", "en", "en-orig", "id-orig"],
+                       "subtitleslangs": list(dict.fromkeys(
+                           [l for l in (vid_lang, f"{vid_lang}-orig" if vid_lang else "") if l]
+                           + ["id", "en", "en-orig", "id-orig"])),
                        "ignoreerrors": True,
                        "skip_download": True,
                        "outtmpl": str(DATA / f"{vid}.cap.%(ext)s")}, run)
     except Exception as e:
         last_err = e
 
-    res = load_cached_captions(vid)
+    res = load_cached_captions(vid, prefer=(vid_lang, f"{vid_lang}-orig" if vid_lang else ""))
     if not res:
         if last_err and "429" in str(last_err):
             _set_reason("YouTube membatasi request subtitle (HTTP 429); fallback ke audio+heatmap.")
