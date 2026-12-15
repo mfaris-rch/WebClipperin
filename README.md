@@ -31,6 +31,9 @@ Diambil dari server lokal dalam Mode Demo (video contoh sintetis, mode LITE).
 |---|---|
 | ![Rekomendasi klip dengan rincian skor](docs/screenshots/02-rekomendasi-klip.png) | ![Editor dengan timeline dan gaya subtitle](docs/screenshots/03-editor.png) |
 
+Peringatan saat Gemini gagal dan klip dinilai mode cadangan (disimulasikan dengan server Gemini tiruan yang selalu
+menjawab 503): [`04-fallback-lite.png`](docs/screenshots/04-fallback-lite.png).
+
 ## 3. Fitur Utama
 
 - **Input:** link YouTube / TikTok / Instagram, upload MP4/MOV (maks 2 GB, bisa dengan `.srt`/`.vtt`), atau Mode Demo 1-klik.
@@ -48,14 +51,16 @@ Diambil dari server lokal dalam Mode Demo (video contoh sintetis, mode LITE).
 Link / upload
   │  yt-dlp: info, audio, caption, lalu video (hanya rentang yang perlu untuk video > 3 menit)
   ▼
-Transkrip   1) caption YouTube atau file .srt/.vtt
+Transkrip   1) caption YouTube (bahasa asli video didahulukan) atau file .srt/.vtt
             2) faster-whisper  (opsional, harus dipasang dan diaktifkan)
             3) tanpa transkrip: audio + heatmap saja
   ▼
 Skor viral  0,40 × LLM + 0,25 × heatmap + 0,20 × energi audio + 0,15 × hook kalimat pertama
-            Komponen LLM dari Gemini (mode FULL). Tanpa key atau bila Gemini gagal: heuristik (mode LITE).
+            Komponen LLM dari Gemini (mode FULL). Tanpa key, atau Gemini tetap gagal setelah 1x coba ulang:
+            heuristik (mode LITE), dan halaman project menampilkan peringatan "mode cadangan".
   ▼
 Smart Crop  deteksi wajah dan gerak per bidikan → posisi crop dinamis
+            (tanpa wajah terdeteksi: posisi cadangan, bisa meleset)
   ▼
 Subtitle    .ass/.srt. Highlight per kata presisi butuh faster-whisper;
             tanpanya waktu kata diperkirakan dengan membagi rata durasi baris.
@@ -155,9 +160,22 @@ python eval/run_eval.py --mode gemini   # butuh GEMINI_API_KEY
 **B. Uji 10 video YouTube nyata**
 
 Mengukur apakah analisis **berhasil jalan** pada beragam video, bukan seberapa bagus momen yang dipilih.
-Hasil (2026-12-15): **9/10 berhasil**. Satu gagal karena YouTube menolak unduhan (HTTP 403), dan 7 dari 9
-yang berhasil memakai penilaian Gemini. Render tidak termasuk dalam uji ini. Hasil per video dan masalah yang
-ditemukan: [`EVAL-10-VIDEO.md`](EVAL-10-VIDEO.md).
+
+- **Uji awal (2026-12-15): 9/10 berhasil.**
+  - Satu video gagal karena YouTube menolak unduhan (HTTP 403).
+  - 7 dari 9 yang berhasil memakai penilaian Gemini.
+  - Ada tiga masalah mutu: transkrip Indonesia untuk video Inggris, promo jadi klip teratas, dan turun ke
+    LITE tanpa pemberitahuan.
+- **Uji ulang setelah perbaikan:**
+  - Video yang gagal sekarang berhasil. Penyebab 403 tidak terbukti; unduhan langsung juga berhasil tanpa Deno.
+  - Video Inggris mendapat transkrip Inggris.
+  - Promo turun ke peringkat terakhir (khusus mode FULL).
+  - Fallback ke LITE kini tampil sebagai peringatan; dibuktikan dengan simulasi kegagalan Gemini.
+- **Render 3 klip** (podcast, berita, ceramah Inggris) lewat UI: ketiganya jadi MP4 1080×1920 yang bisa diputar,
+  dengan durasi sesuai klip, audio, subtitle terbakar, dan unduhan berfungsi.
+  - Satu temuan baru: Smart Crop meleset pada podcast karena wajah pembicara tidak terdeteksi.
+
+Rincian, bukti, dan masalah yang masih terbuka ada di [`EVAL-10-VIDEO.md`](EVAL-10-VIDEO.md).
 
 ### Audit pra-rilis
 
@@ -165,7 +183,7 @@ ditemukan: [`EVAL-10-VIDEO.md`](EVAL-10-VIDEO.md).
 
 ## 8. Pengujian Otomatis
 
-**82/82 test lulus** pada clone bersih di Windows (2026-12-15). Jalankan **seluruh** test dari root repo:
+**99/99 test lulus** di Windows (2026-12-15). Jalankan **seluruh** test dari root repo:
 
 ```bash
 # Windows
@@ -182,10 +200,11 @@ ditemukan: [`EVAL-10-VIDEO.md`](EVAL-10-VIDEO.md).
 
 - **Rekomendasi adalah saran.** Skor bukan prediksi viral; tonton klipnya sebelum mengunggah.
 - **Mutu bergantung pada transkrip.** Caption otomatis bisa salah eja. Tanpa caption dan tanpa faster-whisper, pemilihan hanya memakai audio dan heatmap.
-- **YouTube bisa memblokir unduhan** (bot-check atau HTTP 403). Gunakan upload file, atau `cookies.txt` akunmu sendiri di Pengaturan.
-- **Bahasa caption bisa tidak sama dengan audio.** Pada uji 10 video, satu video berbahasa Inggris diambil teks Indonesianya.
-- **Bila Gemini sedang gagal** (mis. HTTP 503), analisis tetap selesai dalam mode LITE. Periksa label mode.
-- **Momen yang diusulkan bisa berupa promo atau penutup video**, bukan isi.
+- **YouTube bisa memblokir unduhan** (bot-check atau HTTP 403). Pasang Deno, coba lagi nanti, gunakan upload file, atau `cookies.txt` akunmu sendiri di Pengaturan.
+- **Belum ada pilihan bahasa transkrip.** Caption bahasa asli video didahulukan. Cache caption dari versi lama tetap dipakai untuk video yang sudah pernah dianalisis.
+- **Bila Gemini tetap gagal** (mis. HTTP 503) setelah satu kali coba ulang, klip dinilai mode LITE dan halaman project menampilkan peringatan.
+- **Di mode LITE, promo atau penutup video bisa jadi klip teratas.** Mode FULL menilai iklan/promosi kanal dengan skor rendah.
+- **Smart Crop bisa meleset** bila wajah tidak terdeteksi (mis. pembicara bertopi dan menghadap serong). Periksa hasilnya, atau matikan Smart Crop di editor.
 - **Belum diverifikasi pada rilis ini:** TikTok dan Instagram, faster-whisper, Docker, Linux/macOS.
 - **Satu pengguna, tanpa login.** Dirancang untuk dijalankan lokal, bukan sebagai layanan publik.
 - **Masih terbuka:** duplikasi kode di jalur analisis, upload besar ditulis sinkron, dan endpoint `/api/render-nle` yang tidak dipakai UI.

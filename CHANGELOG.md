@@ -1,5 +1,22 @@
 # Changelog
 
+## Belum dirilis
+
+Perbaikan dari [uji 10 video YouTube nyata](EVAL-10-VIDEO.md). Tidak ada fitur baru.
+
+- `run.bat` dan `run.sh` memberi peringatan beserta cara memasang bila **Deno** belum ada. Aplikasi tetap jalan.
+  `yt-dlp-ejs` ikut terpasang dari `requirements.txt`. Keduanya dipakai yt-dlp untuk menjawab tantangan
+  JavaScript YouTube.
+- Caption YouTube mengambil **bahasa asli video** lebih dulu. Sebelumnya video berbahasa Inggris bisa mendapat
+  terjemahan Indonesia, sehingga subtitle-nya ikut berbahasa Indonesia.
+- Gemini yang gagal sementara (sibuk, kuota, timeout) **dicoba ulang satu kali** sebelum beralih ke mode LITE.
+- Bila analisis tetap beralih ke **mode LITE**, halaman project menampilkan peringatan beserta alasannya.
+- Label mode di halaman project kini mengikuti cara klip benar-benar dinilai, bukan Pengaturan saat ini.
+- Penilaian Gemini memberi skor rendah untuk segmen **iklan, sponsor, atau promosi kanal**.
+
+Masih terbuka: Smart Crop bisa meleset bila wajah tidak terdeteksi, dan di mode LITE promo masih bisa jadi
+klip teratas.
+
 ## v3.0-rc1 (2026-12-15)
 
 Rilis kandidat setelah audit pra-rilis. Tidak ada fitur baru, semuanya perbaikan. Dari 25 temuan audit,
