@@ -111,6 +111,13 @@ class TestAssEvents(unittest.TestCase):
         ev = self._build("mega_impact")
         self.assertTrue(any("\\N" in t for _, _, t in ev))
 
+    def test_split_is_balanced_without_orphan_word(self):
+        ch = [(0, 1, w) for w in "KARENA AKU TIPIKAL YANG".split()]
+        parts = subtitles._split_to_fit(ch, 19)
+        self.assertEqual([" ".join(w[2] for w in p) for p in parts], ["KARENA AKU", "TIPIKAL YANG"])
+        long_word = [(0, 1, "A"), (0, 1, "SUPERCALIFRAGILISTIK"), (0, 1, "B")]
+        self.assertEqual(sum(len(p) for p in subtitles._split_to_fit(long_word, 10)), 3)  # tidak ada kata hilang
+
     def test_too_long_single_word_is_shrunk_uniformly(self):
         txt = subtitles._wrap_short("SUPERCALIFRAGILISTIKEKSPIALIDOSIS", max_chars=20)
         self.assertTrue(txt.startswith("{\\fscx"))

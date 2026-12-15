@@ -8,6 +8,7 @@ Style: clean | bold | highlight | minimal
 Ukuran: S | M | L   Posisi: top | center | bottom (safe area)
 """
 import re
+from itertools import combinations
 
 BASE_SIZES = {"S": 44, "M": 54, "L": 66}
 ALIGN = {"top": 8, "center": 5, "bottom": 2}
@@ -243,18 +244,33 @@ def _max_chars(style, size):
 
 
 def _split_to_fit(chunk, max_chars, text_of=lambda w: w[2]):
-    """Pecah chunk kata [(start, end, text)] jadi beberapa chunk yang masing-masing muat satu baris."""
-    out, cur, cur_len = [], [], 0
-    for w in chunk:
-        n = len(_clean(text_of(w).strip()))
+    """Pecah chunk kata [(start, end, text)] jadi beberapa chunk yang masing-masing muat satu baris.
+    Jumlah potongan = sesedikit mungkin, lalu panjangnya diratakan (hindari 1 kata yatim di potongan akhir)."""
+    lens = [len(_clean(text_of(w).strip())) for w in chunk]
+    greedy, cur, cur_len = [], [], 0
+    for w, n in zip(chunk, lens):
         if cur and cur_len + 1 + n > max_chars:
-            out.append(cur)
+            greedy.append(cur)
             cur, cur_len = [], 0
         cur.append(w)
         cur_len = cur_len + 1 + n if cur_len else n
     if cur:
-        out.append(cur)
-    return out
+        greedy.append(cur)
+    k = len(greedy)
+    if k < 2 or len(chunk) > 12:
+        return greedy
+    best, best_cost = None, None
+    for cuts in combinations(range(1, len(chunk)), k - 1):
+        bounds = (0,) + cuts + (len(chunk),)
+        part_len = [sum(lens[a:b]) + (b - a - 1) for a, b in zip(bounds, bounds[1:])]
+        if max(part_len) > max_chars and any(b - a > 1 for a, b in zip(bounds, bounds[1:])):
+            continue  # potongan berisi >1 kata yang tidak muat -> tidak sah
+        cost = max(part_len)
+        if best_cost is None or cost < best_cost:
+            best, best_cost = bounds, cost
+    if best is None:
+        return greedy
+    return [chunk[a:b] for a, b in zip(best, best[1:])]
 
 
 def _fit_tag(n_chars, max_chars):
