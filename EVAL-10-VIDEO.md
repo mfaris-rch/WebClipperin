@@ -130,22 +130,132 @@ subtitle gaya bold, Smart Crop aktif.
 - **Unduhan:** dilayani sebagai lampiran (`Content-Disposition: attachment`) dengan nama file yang sama seperti di tombol.
 - **Pemeriksaan subtitle:** dilakukan dengan melihat frame yang diambil dari file hasil.
 
-**Temuan baru dari render (belum diperbaiki):**
+**Temuan dari render ini** (status terbaru di bagian "Perbaikan render EVAL-10 R1–R3" di bawah):
 
 1. **Smart Crop meleset pada podcast #1.** Hampir sepanjang klip, bingkai 9:16 berisi dinding kosong dan pembicara
    hanya tampak separuh di tepi kanan. Log: `[SmartCrop] orig=1920x1080 norm=(0.2800,0.4000) crop=607x1080 x=234`.
-   - **Penyebab:** tidak ada wajah yang terdeteksi di seluruh klip (pembicara memakai topi dan kacamata, menghadap
-     serong). Smart Crop lalu memakai titik cadangan tetap 0,28 dari kiri (`app/pipeline.py`, fallback "tanpa wajah"),
-     padahal pembicara ada di sekitar 0,4–0,6.
-   - **Status:** tidak diperbaiki karena di luar lingkup perbaikan yang disetujui; mengubah algoritma Smart Crop butuh
-     persetujuan terpisah.
-   - **Kemungkinan solusi sementara (belum diuji):** matikan Smart Crop di editor supaya crop di tengah.
+   - Dugaan awal "wajah bertopi/serong tidak terdeteksi" ternyata **bukan penyebab utama**; lihat R1.
 2. **Sumber TED terunduh 1280×720.** Smart Crop memperbesar potongan 313×558 menjadi 1080×1920, jadi gambar terlihat
-   agak lembut, walau wajah tetap di dalam bingkai. Ini bukan error.
+   agak lembut. Ini bukan error.
+3. **Koreksi:** laporan sebelumnya menyebut crop berita #3 dan TED #7 baik berdasarkan satu frame. Contact sheet 1 fps
+   menunjukkan sebaliknya:
+   - **Berita #3:** bingkai berisi **pendengar** (pria berkumis), bukan pembicara yang memegang mikrofon, selama
+     ±36 dari 47 detik.
+   - **TED #7:** kepala terpotong di sebagian besar frame (zoom 1,32 dari titik gerak yang salah).
+
+## Perbaikan render EVAL-10 R1–R3 (2026-12-15)
+
+Ketiga klip di atas dirender ulang lewat `main.do_render` dengan payload yang sama (9:16, 1080p, bold ukuran M,
+preset TikTok, Smart Crop aktif) di salinan data uji. Podcast juga dirender dengan gaya pill dan hormozi.
+
+**Hasil yang sama persis dengan render lama** (pembanding di 3 klip):
+- Durasi: 41,943 / 42,543 / 46,823 dtk.
+- Jumlah frame: 1048 / 1063 / 1170.
+- MD5 audio PCM hasil dekode **identik**, jadi sinkron audio-video tidak berubah.
+
+### R1. Smart Crop
+
+**Penyebab sebenarnya:**
+- `run.bat` dan Docker memasang `opencv-python-headless` tanpa versi, jadi yang terpasang OpenCV 5.1.
+- OpenCV 5 sudah **tidak punya Haar (`CascadeClassifier`) maupun HOG**, dan model YuNet tidak dibundel.
+- Akibatnya **tidak ada detektor wajah sama sekali**, sehingga semua klip jatuh ke titik buta 0,28.
+- Selain itu:
+  - batas bidikan hanya sehalus jarak sampel 0,5 dtk, bukan tepat di cut kamera;
+  - timeline lebih dari 16 segmen dipotong diam-diam.
+
+**Perbaikan** (`app/pipeline.py`):
+- Klip dianalisis per frame (25 fps, 480 px) lewat satu pipa FFmpeg. Cut kamera dideteksi tepat per frame dan cocok
+  dengan `scene>0.25` FFmpeg di ketiga klip.
+- Tiap bidikan memakai bukti terkuat, berurutan:
+  1. wajah (MediaPipe/YuNet/Haar bila ada);
+  2. badan (Haar upper body/HOG);
+  3. gerak kepala/mulut di pita atas frame;
+  4. gerak umum;
+  5. saliency spektral (numpy);
+  6. **tengah frame**.
+- Titik buta 0,28 dihapus. Alasan tiap segmen ditulis ke log, mis.
+  `[SmartCrop] 0.50- 6.30s x=0.547 ... alasan=gerak kepala (konsentrasi 3.14x)`.
+- Lebih dari 16 bidikan digabung (bukan dipotong).
+- Zoom crop memakai zoom terkecil antar-bidikan, supaya kepala di bidikan lain tidak terpotong.
+- Dengan 2+ wajah, pembicara dipilih dari orang yang kepalanya paling banyak bergerak sepanjang bidikan, bukan dari
+  wajah yang paling mudah terdeteksi.
+
+**Bukti, contact sheet 1 fps sebelum/sesudah (OpenCV 5.1, instalasi bawaan):**
+
+| Klip | Sebelum | Sesudah |
+|---|---|---|
+| Podcast #1 | 1 posisi x=0,28: dinding/lengan/separuh badan hampir sepanjang klip | 12 segmen mengikuti cut; pembicara di dalam bingkai hampir di setiap detik |
+| TED #7 | Kepala terpotong di sebagian besar frame | Kepala utuh; bidikan slide memakai saliency |
+| Berita #3 | Pendengar ±36 dari 47 dtk | Pembicara bermikrofon di ±45 dari 47 dtk |
+
+- Analisis Smart Crop 1,0–1,3 dtk per klip ±42 dtk.
+- Freeze yang terdeteksi `freezedetect` di hasil render ikut turun (podcast 63 → 6 rentang, berita 27 → 0), karena
+  bingkai tidak lagi berisi dinding atau pendengar yang diam.
+
+**Batasan yang masih ada:**
+- **Tanpa detektor wajah di OpenCV 5.** Posisi ditebak dari gerak kepala, bukan wajah. Ini terbukti pada 3 klip ini
+  saja, bukan jaminan untuk semua video.
+- **Dua orang berdekatan dalam satu bidikan** (podcast detik 26–28): crop jatuh di antara keduanya.
+- **Posisi statis per bidikan.** Bila pembicara bergeser di tengah bidikan panjang (berita detik 39–41), kepala bisa
+  mendekati tepi.
+- **Uji pembanding OpenCV 4.14** (di venv terpisah, tidak dipasang di repo): Haar mendeteksi wajah pada podcast dan TED
+  dan hasilnya paling rapi. Pada berita, bingkai masih jatuh di antara pendengar dan pembicara (x=0,39), dengan
+  pembicara di tepi kanan.
+- Untuk menggeser crop secara manual, backend kini menerima `crop_x` 0.0–1.0 (lihat kontrak API di `CLAUDE.md`). UI
+  untuk menggesernya belum ada.
+
+### R2. Frame pacing
+
+**Yang diukur:** fps, jarak PTS, frame identik (framemd5), frame nyaris-ganda (beda antar-frame ≈ 0 saat ada
+gerak), dan `freezedetect`.
+
+**Jalur render biasa (tombol Export Clip):**
+- Sudah CFR = fps sumber: 25 fps, jarak PTS 0,04 rata, 0 frame ganda.
+- Hipotesis "fps dinaikkan ke 50" **tidak terbukti** di jalur ini.
+- Angka "50 fps" yang terlihat di Windows Explorer atau sebagian pemutar berasal dari header H.264 (VUI) x264:
+  `time_scale=50`, `num_units_in_tick=1`, yaitu satuan setengah frame. Container dan stream-nya tetap 25 fps.
+
+**Jalur NLE** (`render_nle_timeline`, dipakai bila timeline editor punya lebih dari 1 segmen, overlay, atau teks)
+**memaksa 30 fps**:
+
+| Podcast 25 fps lewat jalur NLE | fps | Frame | Frame nyaris-ganda |
+|---|---|---|---|
+| Sebelum | 30 | 1259 | **198 (15,7%), pola tiap 6 frame**, terlihat patah-patah |
+| Sesudah | 25 | 1049 | 5 (0,5%), sama dengan sumber |
+
+**Perbaikan:**
+- Semua render klip kini CFR dengan fps = sumber, tidak pernah dinaikkan, dibulatkan ke rate standar, maksimal 60.
+- Sumber VFR dijadikan CFR pada rate dasarnya.
+- Kompilasi, album, dan video fakta tetap 30 fps, karena sengaja menggabung banyak sumber.
+
+### R3. Subtitle
+
+**Diukur dengan render libass nyata** (25 fps) dan dari file `.ass` klip uji.
+
+| | Sebelum | Sesudah |
+|---|---|---|
+| Event dua baris (bold, 3 klip) | 20 / 23 / 23 | 0 / 0 / 0 |
+| Kedip kosong di antara kata (pill/hormozi, uji 12 dtk) | 11 frame | 0 |
+| Geser kata saat highlight pindah (hormozi) | sampai 13 px | 0 px |
+| Geser kata saat highlight pindah (pill) | 2 px | ≤1 px (anti-alias tepi box) |
+
+**Perbaikan:**
+- Satu baris per event. Chunk yang tidak muat dipecah berdasarkan lebar layar dan dibagi rata.
+- Kata tunggal yang terlalu panjang dikecilkan seragam satu baris.
+- Highlight hormozi hanya mengganti warna (tidak lagi `\fscx114`).
+- Event yang menyambung berbagi batas waktu yang sama, jadi tidak pernah ada dua event sekaligus dan tidak ada
+  frame kosong.
+- `mega_impact` tetap blok 2–3 baris; itu desain gayanya.
+
+**Batasan:** lebar baris memakai perkiraan lebar huruf DejaVu Sans. Di uji ukuran S/M/L, tinta teks berada di
+x=184–892 dari 1080, di dalam margin 72 px.
 
 ## Yang masih terbuka
 
-- **Smart Crop tanpa wajah terdeteksi** bisa memotong pembicara (temuan render #1 di atas).
+- **Smart Crop di OpenCV 5 tanpa detektor wajah.**
+  - Posisi ditebak dari gerak.
+  - Dua orang berdekatan dan pembicara yang bergeser di tengah bidikan masih bisa meleset (R1).
+  - Usulan pin `opencv-python-headless<5` atau model YuNet menunggu persetujuan.
 - **Promo dan iklan di mode LITE** masih bisa jadi klip teratas.
 - **Cache caption lama tetap dipakai.** Project yang dulu sudah menyimpan `<id>.cap.id.*` untuk video berbahasa
   Inggris akan memakai file itu lagi. Perbaikan bahasa hanya berlaku untuk video yang belum punya cache caption.

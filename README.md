@@ -39,7 +39,7 @@ menjawab 503): [`04-fallback-lite.png`](docs/screenshots/04-fallback-lite.png).
 - **Input:** link YouTube / TikTok / Instagram, upload MP4/MOV (maks 2 GB, bisa dengan `.srt`/`.vtt`), atau Mode Demo 1-klik.
 - **Rekomendasi klip** dengan skor 4 faktor, alasan 1 kalimat, batas klip mengikuti batas kalimat, dan grafik heatmap bila tersedia.
 - **Klip manual** dari rentang waktu atau klik di timeline, dengan pratinjau transkrip.
-- **Smart Crop** (OpenCV): bingkai mengikuti wajah yang terdeteksi. Bila wajah tidak terdeteksi, hasilnya bisa meleset (lihat Batasan).
+- **Smart Crop** (OpenCV): bingkai per bidikan mengikuti bukti terkuat, yaitu wajah, badan, gerak kepala, saliency, lalu tengah frame. Posisi crop juga bisa ditentukan manual lewat API (`crop_x`). Hasilnya masih bisa meleset (lihat Batasan).
 - **Subtitle** dibakar ke video (7 gaya, zona aman TikTok/Reels/Shorts) plus ekspor `.srt` dan `.ass`.
 - **Render** 9:16, 1:1, 16:9 hingga 1080p; split-screen, latar blur, potong jeda hening, musik latar, watermark.
 - **Render Top 3** sekaligus dengan progres langsung.
@@ -59,8 +59,8 @@ Skor viral  0,40 × LLM + 0,25 × heatmap + 0,20 × energi audio + 0,15 × hook 
             Komponen LLM dari Gemini (mode FULL). Tanpa key, atau Gemini tetap gagal setelah 1x coba ulang:
             heuristik (mode LITE), dan halaman project menampilkan peringatan "mode cadangan".
   ▼
-Smart Crop  deteksi wajah dan gerak per bidikan → posisi crop dinamis
-            (tanpa wajah terdeteksi: posisi cadangan, bisa meleset)
+Smart Crop  cut kamera per frame; tiap bidikan: wajah → badan → gerak kepala → saliency → tengah
+            (alasan tiap posisi ditulis ke log [SmartCrop]; crop_x di request = posisi manual)
   ▼
 Subtitle    .ass/.srt. Highlight per kata presisi butuh faster-whisper;
             tanpanya waktu kata diperkirakan dengan membagi rata durasi baris.
@@ -173,7 +173,12 @@ Mengukur apakah analisis **berhasil jalan** pada beragam video, bukan seberapa b
   - Fallback ke LITE kini tampil sebagai peringatan; dibuktikan dengan simulasi kegagalan Gemini.
 - **Render 3 klip** (podcast, berita, ceramah Inggris) lewat UI: ketiganya jadi MP4 1080×1920 yang bisa diputar,
   dengan durasi sesuai klip, audio, subtitle terbakar, dan unduhan berfungsi.
-  - Satu temuan baru: Smart Crop meleset pada podcast karena wajah pembicara tidak terdeteksi.
+  - Temuan: Smart Crop meleset di ketiga klip (podcast paling parah), karena OpenCV 5 tidak punya detektor wajah.
+  - Setelah perbaikan EVAL-10 R1–R3, ketiga klip dirender ulang:
+    - pembicara masuk bingkai hampir di setiap detik;
+    - subtitle satu baris;
+    - jalur NLE tidak lagi 30 fps paksa;
+    - durasi, jumlah frame, dan audio identik dengan render lama.
 
 Rincian, bukti, dan masalah yang masih terbuka ada di [`EVAL-10-VIDEO.md`](EVAL-10-VIDEO.md).
 
@@ -183,7 +188,7 @@ Rincian, bukti, dan masalah yang masih terbuka ada di [`EVAL-10-VIDEO.md`](EVAL-
 
 ## 8. Pengujian Otomatis
 
-**99/99 test lulus** di Windows (2026-12-15). Jalankan **seluruh** test dari root repo:
+**134/134 test lulus** di Windows (2026-12-15). Jalankan **seluruh** test dari root repo:
 
 ```bash
 # Windows
@@ -204,8 +209,13 @@ Rincian, bukti, dan masalah yang masih terbuka ada di [`EVAL-10-VIDEO.md`](EVAL-
 - **Belum ada pilihan bahasa transkrip.** Caption bahasa asli video didahulukan. Cache caption dari versi lama tetap dipakai untuk video yang sudah pernah dianalisis.
 - **Bila Gemini tetap gagal** (mis. HTTP 503) setelah satu kali coba ulang, klip dinilai mode LITE dan halaman project menampilkan peringatan.
 - **Di mode LITE, promo atau penutup video bisa jadi klip teratas.** Mode FULL diminta menilai iklan/promosi kanal dengan skor rendah; ini baru dibuktikan pada satu video berita.
-- **Smart Crop bisa meleset** bila wajah tidak terdeteksi (mis. pembicara bertopi dan menghadap serong). Periksa hasilnya, atau matikan Smart Crop di editor.
-- **Render yang terbukti** baru 9:16, 1080p, subtitle gaya bold, Smart Crop aktif (3 klip, Windows). Format 1:1 dan 16:9, gaya subtitle lain, split-screen, musik, dan Render Top 3 tidak diuji pada uji video nyata.
+- **Smart Crop masih bisa meleset.** Dengan OpenCV 5 (terpasang otomatis) tidak ada detektor wajah, jadi posisi ditebak dari gerak kepala. Perbaikan ini baru dibuktikan pada 3 klip (podcast, berita, TED). Yang masih bisa meleset:
+  - dua orang berdekatan dalam satu bidikan;
+  - pembicara yang bergeser di tengah bidikan panjang.
+
+  Periksa hasilnya, atau matikan Smart Crop di editor.
+- **Frame rate hasil = frame rate sumber** (CFR, maks 60). Angka "50 fps" yang ditampilkan sebagian pemutar untuk video 25 fps berasal dari header H.264, bukan frame ganda.
+- **Render yang terbukti** baru 9:16, 1080p, Smart Crop aktif (3 klip, Windows). Gaya subtitle yang dicek di video nyata: bold, pill, dan hormozi. Format 1:1 dan 16:9, split-screen, musik, dan Render Top 3 tidak diuji pada uji video nyata.
 - **Belum diverifikasi pada rilis ini:** TikTok dan Instagram, faster-whisper, Docker, Linux/macOS.
 - **Satu pengguna, tanpa login.** Dirancang untuk dijalankan lokal, bukan sebagai layanan publik.
 - **Masih terbuka:** duplikasi kode di jalur analisis, upload besar ditulis sinkron, dan endpoint `/api/render-nle` yang tidak dipakai UI.
