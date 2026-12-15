@@ -1,5 +1,9 @@
 # Audit ClipKu AI v3.0 (pra-rilis portofolio)
 
+> **Status: DITUTUP 2026-12-15.** 22 dari 25 temuan diperbaiki penuh, F17 diperbaiki sebagian, F16 dan F24
+> ditunda dengan alasan. Status akhir tiap temuan dan hasil regresi clone bersih ada di **§7**.
+> Tabel §3 dan bukti §4 di bawah adalah kondisi **saat audit** (commit `a5b2816`), bukan kondisi sekarang.
+
 - **Tanggal audit:** 2026-12-14
 - **Commit yang diaudit:** `a5b2816` (branch `main`, working tree bersih)
 - **Cakupan:** `app/`, `static/`, `tests/`, `eval/`, `run.bat`, `run.sh`, Docker, skrip repo
@@ -396,3 +400,70 @@ Prinsip: perbaikan per temuan, setiap hari diakhiri dengan regresi (19 test + Mo
 | 5 | **Kebersihan repo dan P2 sisa** | F15, F17, F16, F18, F19, F20, F21, F22, F24 | `requirements.txt` dengan versi terkunci atau constraints (yt-dlp tetap bisa di-upgrade terpisah). Dead code dihapus, duplikasi rerank digabung ke satu helper. `.gitignore` `.env.*`. Escape atau validasi warna NLE. Cek skema `href`. `.dockerignore`. Penulisan upload via `run_in_threadpool`. Regresi penuh dan uji `run.bat` dari clone bersih |
 
 Bila waktu habis, F16, F20, F22, dan F24 boleh ditunda setelah rilis karena tidak mengubah perilaku untuk pengguna demo.
+
+---
+
+## 7. Status akhir (penutupan audit, 2026-12-15)
+
+Setiap perbaikan direproduksi dulu, lalu dibuktikan sebelum/sesudah. Satu perbaikan = satu commit
+`fix: ... (AUDIT-<id>)`. Regression test ada di `tests/test_*_f<id>.py` (atau di test lama yang disebut).
+
+| ID | Sev | Status | Commit | Catatan singkat |
+|---|---|---|---|---|
+| F01 | P0 | Diperbaiki | `a4d42e5`, `d7a9715` | `/api/download` hanya menyajikan file hasil render terdaftar. Compose bind ke `127.0.0.1` |
+| F02 | P1 | Diperbaiki | `af00022` | Alamat internal/privat ditolak di ekstrak fakta dan unduh aset |
+| F03 | P1 | Diperbaiki | `e3ef8b8` | Validasi link berdasarkan hostname, bukan substring |
+| F04 | P1 | Diperbaiki | `6e2f668` | Stem file unik per render |
+| F05 | P1 | Diperbaiki | `852ce98`, `3bfae69` | `tests/_isolation.py`: data sementara, API key dikosongkan |
+| F06 | P1 | Diperbaiki | `fdeddae` | Perantara `*.audio.*` dihapus setelah WAV jadi |
+| F07 | P1 | Diperbaiki | `13b1e47` | Whisper hanya bila diaktifkan di Pengaturan |
+| F08 | P1 | Diperbaiki | `4552ab3` | Watchdog ffmpeg + progress render |
+| F09 | P1 | Diperbaiki | `4a9f09d` | `run.bat` memasang OpenCV, memperingatkan bila gagal/FFmpeg hilang |
+| F10 | P1 | Diperbaiki | `cb74c08` | Nama file sementara unik per job |
+| F11 | P2 | Diperbaiki | `214b7b6` | Error 422 jadi kalimat, bukan `[object Object]` |
+| F12 | P2 | Diperbaiki | `4a24477` | Job lama dibuang dari memori, pesan jelas saat job hilang |
+| F13 | P2 | Diperbaiki | `0980c5d` | Fallback AI/trending/pencarian tercatat di log |
+| F14 | P2 | Diperbaiki | `898dc98` | Polling cadangan tidak menyerah selama job masih berjalan |
+| F15 | P2 | Diperbaiki | `a8a5161` | Batas atas versi mayor untuk dependency wajib. yt-dlp sengaja terbuka. Lockfile penuh **ditunda** (lihat bawah) |
+| F16 | P2 | **Ditunda** | – | Lihat alasan di bawah |
+| F17 | P2 | Diperbaiki **sebagian** | `87f748d` | 5 fungsi mati dihapus (61 baris). `/api/render-nle` **ditunda**. Koreksi audit: `valid_youtube_url` **bukan** kode mati, karena alias ini dipanggil di 4 tempat |
+| F18 | P2 | Diperbaiki | `3acf013` | `consent` default `False`. Upload tanpa field izin = 400. Sebelumnya 200 + job dibuat **[RUN]** |
+| F19 | P2 | Diperbaiki | `a433fe4` | `.env.*` diabaikan, `.env.example` tetap di-track. Sebelumnya `.env.local` tidak diabaikan **[RUN]** |
+| F20 | P2 | Diperbaiki | `f7656ec` | Warna teks NLE divalidasi (hex 6/8 digit atau nama warna). `file_path` overlay hanya file media di `data/`. Sebelumnya warna `white:x=0,foo` membuat render gagal (`No option name near ...`) **[RUN]** |
+| F21 | P2 | Diperbaiki | `6e7b9f7` | `safeUrl()` untuk 7 URL eksternal (`href`, `iframe src`, `window.open`). Sebelumnya `href="javascript:..."` lolos **[RUN]** |
+| F22 | P2 | Diperbaiki | `daf56c9` | `.dockerignore` memakai allowlist `data/*` + `!data/eval.json`. Sebelumnya 29 file/13,9 MB dari `data/` ikut ke build context, **termasuk `data/settings.json`** **[RUN, simulasi aturan; daemon Docker mati]** |
+| F23 | P2 | Diperbaiki | `51a3950` | README menjalankan semua test dan menjelaskan isolasi |
+| F24 | P2 | **Ditunda** | – | Lihat alasan di bawah |
+| F25 | P1 | Diperbaiki | `5a2d63d` | Daftar concat potong-jeda memakai escaping yang benar |
+
+### Ditunda setelah rilis portofolio (alasan dan estimasi)
+
+| ID | Alasan ditunda | Estimasi |
+|---|---|---|
+| F16 (duplikasi rerank ×3, offset subtitle ×2, `cv2_available` ×2) | Blok rerank ada di `do_analyze`, `do_analyze_upload`, dan `do_analyze_demo`, offset subtitle ada di `do_render`: semuanya **alur inti**. Jalur FULL (Gemini) tidak bisa diuji end-to-end tanpa API key, sehingga refaktor yang "tidak mengubah perilaku" tidak bisa dibuktikan minggu ini. Bila tersentuh, eval juga wajib diulang. Risiko > manfaat sebelum rilis | M: ½–1 hari (helper `_apply_rerank()` + test mock Gemini untuk 3 pemanggil + eval) |
+| F24 (`open()/write()` sinkron di endpoint upload `async`) | Menyentuh **upload** (alur inti) dan dampaknya masih **[REPRO?]**: menulis 1 MB ke disk lokal biasanya ±1 ms, jadi jeda SSE belum terbukti. Membuktikannya butuh upload 1–2 GB sambil mengukur jeda antar-event, dan perbaikannya (`run_in_threadpool`) menyentuh 3 endpoint upload | S: 2–3 jam (ukur dulu, baru perbaiki bila terbukti) |
+| F17, bagian `/api/render-nle` | Endpoint publik, walau tidak dipanggil `static/app.js`. Menghapusnya = menghapus fitur/API, dan itu dilarang scope freeze (CLAUDE.md) | S: 30 menit + keputusan pemilik |
+| F15, lockfile penuh | Pin versi persis (mis. `constraints.txt`) perlu diuji per platform/versi Python (wheel numpy/OpenCV). Batas atas mayor sudah menutup risiko utama | S–M: ½ hari |
+
+### Regresi penuh dari clone bersih (2026-12-15, HEAD `a8a5161`)
+
+Clone: `git clone --no-hardlinks` ke folder scratchpad baru (tanpa `.venv`, tanpa `.env`, `data/` hanya `eval.json`).
+Semua langkah mengikuti README apa adanya. Repo asli dan `data/` asli tidak disentuh (`git status` tetap bersih).
+
+| # | Langkah | Hasil |
+|---|---|---|
+| 1 | `run.bat` (dijalankan dengan path lengkap, setara double-click) | Membuat `.venv`, memasang requirements, lalu OpenCV. `Uvicorn running on http://127.0.0.1:8000` dalam **62 dtk**. Tidak ada `[GAGAL]`/`[PERINGATAN]` |
+| 2 | `GET /` | **200**, title "ClipKu AI — AI Shorts Clipper" |
+| 3 | Smart Crop (`GET /api/settings`) | `cv2_available=true`, `smart_crop_effective=true`, `ffmpeg_ok=true` (OpenCV 5.1.0). Terpasang: fastapi 0.168.1, starlette 1.10.0, uvicorn 0.57.0, numpy 2.5.5, yt-dlp 2026.12.12 (versi lebih baru dari venv dev, tetap dalam batas F15) |
+| 4 | Analisis YouTube sungguhan (`_sPyXKGjs0c`, 34:40) | `done` dalam **27 dtk**, `transcript_source=caption`, `ai_mode=lite`, 6 klip (teratas 5,2–47,7 dtk, skor 50) |
+| 5 | Render klip #1 (9:16, subtitle ON, Smart Crop dari setting) | `done` dalam **94 dtk**. Progress ffmpeg 9%→99% terlihat. `smart_crop_applied=true` |
+| 6 | Download MP4 + subtitle | MP4 200 (11,1 MB, h264 1080×1920 + aac, 42,5 dtk), `.srt` 200, `.ass` 200. Subtitle ter-burn (dicek dari frame detik ke-6). `GET /api/download/clipku.db` → 404 |
+| 7 | Suite test (`.venv\Scripts\python -m unittest discover -s tests -p "test_*.py"`) | **82 test, OK**, 0 skip, 134 dtk |
+| 8 | Eval di clone (`python eval/run_eval.py`, dengan pengaman cwd = clone) | Top-1 **50.0%** (10/20), Top-3 **95.0%** (19/20), Mean Best IoU **0.843** (overlap 34,7 dtk), **sama dengan README**. Juga lulus dengan `python -S` (tanpa paket apa pun). Satu-satunya perubahan di clone: `generated_at` di `data/eval.json`, sesuai peringatan README |
+
+Tidak ada langkah README yang gagal atau membingungkan, jadi tidak ada perbaikan dokumentasi tambahan.
+Satu catatan untuk menjalankan dari shell otomatis (bukan bug repo): bila environment memasang
+`NoDefaultCurrentDirectoryInExePath=1`, `cmd /c run.bat` gagal dengan "not recognized". Panggil dengan path
+lengkap (`cmd /c "<repo>\run.bat"`). Double-click dari Explorer tidak terpengaruh.
+
+Tidak diuji: `docker compose up --build` (daemon Docker tidak berjalan), mode Gemini (butuh key), faster-whisper (tidak terpasang).

@@ -2,7 +2,9 @@
 
 Tool lokal untuk memotong video panjang (YouTube/TikTok/IG/upload MP4-MOV) menjadi klip 9:16 bersubtitle.
 Stack: FastAPI + yt-dlp + FFmpeg + (opsional) faster-whisper/OpenCV + Gemini via `urllib`. Frontend Vanilla JS tanpa build step.
-Hasil audit terakhir: lihat `AUDIT-CLAUDE.md` (ID temuan F01–F24).
+Hasil audit terakhir: lihat `AUDIT-CLAUDE.md` (ID temuan F01–F25, **ditutup 2026-12-15**; status akhir di §7).
+Masih terbuka (sengaja ditunda, butuh persetujuan pemilik): F16 (duplikasi rerank/offset), F24 (upload sinkron),
+sisa F17 (endpoint `/api/render-nle` yang tidak dipakai frontend).
 
 ## ⛔ Scope freeze (berlaku sampai rilis portofolio v3.0)
 
@@ -36,6 +38,12 @@ docker compose up --build     # publish ke 127.0.0.1:8000 saja; buka ke LAN hany
 .venv\Scripts\python -m unittest discover -s tests -p "test_*.py"
 .venv\Scripts\python eval/run_eval.py          # LITE; harus: Top-3 95.0%, IoU 0.843
 ```
+
+`run_eval.py` **menimpa `data/eval.json`** (ter-track git, minimal `generated_at` berubah). Jalankan hanya di
+clone/salinan repo dan pastikan cwd memang clone sebelum menjalankannya; di repo asli kembalikan dengan
+`git checkout -- data/eval.json`.
+Dari shell otomatis yang memasang `NoDefaultCurrentDirectoryInExePath=1`, panggil `run.bat` dengan path lengkap
+(`cmd /c "<repo>\run.bat"`), bukan `cmd /c run.bat`.
 
 Test terisolasi (AUDIT-F05): `tests/_isolation.py` mengarahkan `CLIPKU_DATA_DIR` ke folder temp
 (berisi salinan `data/eval.json`) dan menghapusnya saat selesai, jadi aman dijalankan di repo asli.
