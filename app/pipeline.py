@@ -2523,6 +2523,16 @@ def _norm_opacity(v, default=1.0):
     return max(0.05, min(1.0, f))
 
 
+_NLE_COLOR_RE = re.compile(r"^(?:#|0x)?(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$|^[A-Za-z]{3,30}$")
+
+
+def _nle_color(v, default):
+    """AUDIT-F20: warna dari klien masuk ke filtergraph, jadi hanya hex (#RRGGBB/#RRGGBBAA, format
+    yang dipahami ffmpeg) atau nama warna polos yang diterima. Selain itu (mis. ada ':' atau ',') pakai default."""
+    s = str(v or "").strip()
+    return s if s and _NLE_COLOR_RE.match(s) else default
+
+
 def render_nle_timeline(
     video_path: Path,
     out_path: Path,
@@ -2700,11 +2710,11 @@ def render_nle_timeline(
             sc = max(0.25, min(3.5, float(tl.get("scale") or 1.0)))
             # Skala ukuran font proporsional ke kanvas 1920px
             fs = max(24, min(220, int(round(raw_fs * (oh / 720.0) * sc))))
-            color = (tl.get("color") or "#FFFFFF").strip()
+            color = _nle_color(tl.get("color"), "#FFFFFF")
             op = _norm_opacity(tl.get("opacity"), 1.0)
             sw = max(0.0, float(tl.get("stroke_width") if tl.get("stroke_width") is not None else (tl.get("strokeW") or 2)))
-            sc_col = (tl.get("stroke_color") or tl.get("strokeColor") or "#000000").strip()
-            bg_col = (tl.get("bg_color") or tl.get("bg") or "").strip()
+            sc_col = _nle_color(tl.get("stroke_color") or tl.get("strokeColor"), "#000000")
+            bg_col = _nle_color(tl.get("bg_color") or tl.get("bg"), "")
 
             x_n = _norm_coord(tl.get("x"), 0.5)
             y_n = _norm_coord(tl.get("y"), 0.7)

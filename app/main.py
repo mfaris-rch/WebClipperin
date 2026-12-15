@@ -567,6 +567,28 @@ def _clip_default_title(clip: dict, video_title: str, start_sec: float, used_low
     return f"Momen {mm_ss} — {v_short}"[:64]
 
 
+def _resolve_nle_overlays(tl_ovs):
+    """Resolusi path overlay lokal (file_path atau file_id).
+    AUDIT-F20: file_path dari klien hanya boleh menunjuk file gambar/video di dalam data/,
+    supaya ffmpeg tidak bisa disuruh membaca file lokal sembarang ke dalam video."""
+    allowed = ALLOWED_VIDEO_EXTS | ALLOWED_IMAGE_EXTS
+    data_root = pipeline.DATA.resolve()
+    resolved = []
+    for ov in tl_ovs:
+        fp = str(ov.get("file_path") or "").strip()
+        if fp:
+            rp = Path(fp).resolve()
+            if not str(rp).startswith(str(data_root) + os.sep) or rp.suffix.lower() not in allowed:
+                fp = ""
+        if not fp and ov.get("file_id"):
+            found_p = _find_upload_file(ov["file_id"], allowed)
+            if found_p:
+                fp = str(found_p)
+        if fp and Path(fp).is_file():
+            resolved.append({**ov, "file_path": fp})
+    return resolved
+
+
 def do_render(jid, req: RenderReq):
     try:
         settings = config.get_settings()
@@ -638,16 +660,7 @@ def do_render(jid, req: RenderReq):
                 ee = max(ss + 0.2, float(sg.get("end") if sg.get("end") is not None else (sg.get("sourceEnd") or (ss + 1.0))) - src_offset)
                 norm_segs.append({"start": ss, "end": ee})
 
-            # Resolusi path overlay lokal (file_path atau file_id)
-            resolved_ovs = []
-            for ov in tl_ovs:
-                fp = str(ov.get("file_path") or "").strip()
-                if not fp and ov.get("file_id"):
-                    found_p = _find_upload_file(ov["file_id"], ALLOWED_VIDEO_EXTS | ALLOWED_IMAGE_EXTS)
-                    if found_p:
-                        fp = str(found_p)
-                if fp and Path(fp).exists():
-                    resolved_ovs.append({**ov, "file_path": fp})
+            resolved_ovs = _resolve_nle_overlays(tl_ovs)
 
             # Subtitle .ass disesuaikan terhadap segmen yang dipotong & digabung
             ass_path, srt_path = None, None
