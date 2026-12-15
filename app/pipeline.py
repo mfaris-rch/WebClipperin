@@ -967,7 +967,67 @@ def probe_video(video_path):
         "width": int(vstream.get("width") or 0),
         "height": int(vstream.get("height") or 0),
         "has_audio": astream is not None,
+        "fps": _nominal_fps(vstream),
     }
+
+
+def _nominal_fps(vstream):
+    """fps nominal sumber: r_frame_rate (rate dasar; VFR dengan frame hilang tetap 25, bukan rata-rata 21),
+    kecuali r_frame_rate tak wajar (mis. 90000/1 pada sebagian file VFR) -> pakai avg_frame_rate."""
+    r = _rate_to_float(vstream.get("r_frame_rate"))
+    avg = _rate_to_float(vstream.get("avg_frame_rate"))
+    if r and (avg is None or r <= avg * 1.5):
+        return r
+    return avg or r
+
+
+def _rate_to_float(rate):
+    """'30000/1001' / '25' -> float; None kalau kosong/0/rusak."""
+    try:
+        s = str(rate or "").strip()
+        if "/" in s:
+            n, d = s.split("/", 1)
+            v = float(n) / float(d) if float(d) else 0.0
+        else:
+            v = float(s)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    return v if 0.5 < v < 1000 else None
+
+
+# Frame rate standar (pecahan string untuk FFmpeg, nilai float). EVAL-10 R2.
+_STD_RATES = [("24000/1001", 24000 / 1001), ("24", 24.0), ("25", 25.0), ("30000/1001", 30000 / 1001),
+              ("30", 30.0), ("48", 48.0), ("50", 50.0), ("60000/1001", 60000 / 1001), ("60", 60.0)]
+
+
+def pick_output_fps(src_fps):
+    """Frame rate keluaran CFR yang mengikuti sumber (EVAL-10 R2): tidak pernah dinaikkan di atas sumber
+    (menaikkan fps = frame digandakan = gerak patah-patah), dibulatkan ke rate standar, maksimal 60.
+    None/rusak -> None (pemanggil memakai perilaku lama)."""
+    try:
+        f = float(src_fps)
+    except (TypeError, ValueError):
+        return None
+    if not 0.5 < f < 1000:
+        return None
+    if f >= 60.0:
+        return "60"
+    # rate standar terdekat bila selisihnya kecil (< 3%): sumber 29.97/25.0 VFR ringan tetap di rate aslinya
+    name, val = min(_STD_RATES, key=lambda r: abs(r[1] - f))
+    if abs(val - f) / f < 0.03:
+        return name
+    lower = [r for r in _STD_RATES if r[1] <= f]
+    if lower:
+        return lower[-1][0]
+    return f"{f:.3f}".rstrip("0").rstrip(".")  # sumber < 23.976 fps (mis. rekaman layar 15 fps): pakai apa adanya
+
+
+def _output_fps_for(video_path):
+    try:
+        return pick_output_fps(probe_video(video_path).get("fps"))
+    except Exception as e:  # noqa: BLE001  probe gagal -> perilaku lama, render jangan ikut gagal
+        logger.warning("[fps] gagal membaca frame rate sumber %s: %s", Path(str(video_path)).name, e)
+        return None
 
 
 def extract_audio(video_path, vid):
@@ -1835,8 +1895,10 @@ def render_clip(video_path, start, end, out_path, format="9:16",
                               smart_timeline=smart_timeline, t_offset=0.0 if already_trimmed else skip,
                               orig_size=orig_size)
         vf = f"{crop_f},scale={ow}:{oh}:flags=lanczos"
-    # Reset PTS ke 0.00 sebelum filter subtitles agar timestamp .ass 100% sinkron dengan audio
-    vf = "setpts=PTS-STARTPTS," + vf
+    # Reset PTS ke 0.00 sebelum filter subtitles agar timestamp .ass 100% sinkron dengan audio.
+    # EVAL-10 R2: keluaran CFR dengan fps = sumber (tidak pernah dinaikkan); sumber VFR jadi CFR yang rata.
+    out_fps = _output_fps_for(video_path)
+    vf = "setpts=PTS-STARTPTS," + (f"fps={out_fps}," if out_fps else "") + vf
     if ass_path:
         vf += f",subtitles='{_ff_path(ass_path)}'"
         if FONTS_DIR.is_dir() and any(FONTS_DIR.iterdir()):
@@ -2603,7 +2665,7 @@ def render_nle_timeline(
     progress_cb=None,
 ) -> dict:
     """Render NLE Multi-Track secara presisi:
-    1) Potong & gabung video_segments + framing -> base_video (1080x1920/rasio terpilih, 30fps, yuv420p, AAC 48kHz).
+    1) Potong & gabung video_segments + framing -> base_video (1080x1920/rasio terpilih, fps = sumber, yuv420p, AAC 48kHz).
     2) Komposisi Overlay PIP (image/video, scale, opacity, enable='between(t,s,e)').
     3) Render Custom Text Layers (font .ttf lokal, stroke, bg pill, koordinat) + Auto-Subtitle .ass."""
     if format not in FORMATS:
@@ -2636,6 +2698,9 @@ def render_nle_timeline(
         n_seg = len(video_segments)
         src_meta = probe_video(video_path)
         src_has_audio = bool(src_meta.get("has_audio"))
+        # EVAL-10 R2: dulu dipaksa 30 fps -> sumber 25 fps dapat 1 frame ganda tiap 5 frame (gerak patah-patah).
+        # Sekarang CFR = fps sumber (tidak pernah dinaikkan); 30 hanya bila fps sumber tak terbaca.
+        out_fps = pick_output_fps(src_meta.get("fps")) or "30"
 
         for idx, seg in enumerate(video_segments):
             if progress_cb:
@@ -2646,7 +2711,7 @@ def render_nle_timeline(
             pre = max(0.0, s - 2.0)
             skip = s - pre
             seg_out = tmp_dir / f"seg_{idx:02d}.mp4"
-            vf = f"setpts=PTS-STARTPTS,{base_vf},setsar=1,fps=30,format=yuv420p"
+            vf = f"setpts=PTS-STARTPTS,{base_vf},setsar=1,fps={out_fps},format=yuv420p"
 
             cmd = ["ffmpeg", "-y"]
             if pre > 0:
@@ -2663,7 +2728,7 @@ def render_nle_timeline(
             cmd += [
                 "-avoid_negative_ts", "make_zero",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-                "-pix_fmt", "yuv420p", "-r", "30",
+                "-pix_fmt", "yuv420p", "-r", out_fps,
                 "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
                 str(seg_out),
             ]
@@ -2705,7 +2770,7 @@ def render_nle_timeline(
             if otype == "video":
                 cmd += ["-stream_loop", "-1", "-i", str(fpath)]
             else:
-                cmd += ["-loop", "1", "-framerate", "30", "-i", str(fpath)]
+                cmd += ["-loop", "1", "-framerate", out_fps, "-i", str(fpath)]
             valid_overlays.append((n_in, ov))
             n_in += 1
 
@@ -2822,7 +2887,7 @@ def render_nle_timeline(
         cmd += [
             "-t", f"{total_dur:.3f}",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-            "-pix_fmt", "yuv420p", "-r", "30",
+            "-pix_fmt", "yuv420p", "-r", out_fps,
             "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
             "-movflags", "+faststart",
             str(out_path),
