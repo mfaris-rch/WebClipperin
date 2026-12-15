@@ -1,8 +1,10 @@
 # Changelog
 
-## Belum dirilis
+## v3.0 (2026-12-15)
 
-Perbaikan dari [uji 10 video YouTube nyata](EVAL-10-VIDEO.md). Tidak ada fitur baru.
+Rilis portofolio. Audit pra-rilis ditutup (22 dari 25 temuan diperbaiki, lihat `v3.0-rc1` di bawah), lalu
+diuji pada 10 video YouTube nyata dan 3 klip dirender sampai MP4. Hasilnya di [`EVAL-10-VIDEO.md`](EVAL-10-VIDEO.md):
+uji awal 9/10 berhasil, dan masalah yang ditemukan diperbaiki seperti berikut. Tidak ada fitur baru.
 
 - `run.bat` dan `run.sh` memberi peringatan beserta cara memasang bila **Deno** belum ada. Aplikasi tetap jalan.
   `yt-dlp-ejs` ikut terpasang dari `requirements.txt`. Keduanya dipakai yt-dlp untuk menjawab tantangan
@@ -14,8 +16,11 @@ Perbaikan dari [uji 10 video YouTube nyata](EVAL-10-VIDEO.md). Tidak ada fitur b
 - Label mode di halaman project kini mengikuti cara klip benar-benar dinilai, bukan Pengaturan saat ini.
 - Penilaian Gemini memberi skor rendah untuk segmen **iklan, sponsor, atau promosi kanal**.
 
-Masih terbuka: Smart Crop bisa meleset bila wajah tidak terdeteksi, dan di mode LITE promo masih bisa jadi
-klip teratas.
+Uji render 3 video (podcast, berita, ceramah Inggris): ketiganya jadi MP4 1080×1920 dengan audio, subtitle
+terbakar, dan durasi sesuai klip; unduhan dari UI berfungsi.
+
+Masih terbuka: Smart Crop bisa meleset bila wajah tidak terdeteksi (terlihat pada podcast), di mode LITE promo
+masih bisa jadi klip teratas, cache caption lama tetap dipakai, dan image Docker belum memasang Deno.
 
 ## v3.0-rc1 (2026-12-15)
 

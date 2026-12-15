@@ -3,7 +3,7 @@
 **Clipper video pendek yang berjalan di komputermu sendiri.** Masukkan video panjang (link YouTube atau file
 MP4/MOV), dapatkan rekomendasi momen beserta alasannya, lalu render jadi klip vertikal 9:16 bersubtitle.
 
-`v3.0-rc1` · FastAPI + FFmpeg + yt-dlp · Vanilla JS · Lisensi MIT · [Changelog](CHANGELOG.md)
+`v3.0` · FastAPI + FFmpeg + yt-dlp · Vanilla JS · Lisensi MIT · [Changelog](CHANGELOG.md)
 
 > ⚠️ **Hak cipta:** potong dan unggah hanya video **milikmu sendiri** atau yang **sudah kamu dapat izinnya**.
 > Video publik di YouTube/TikTok/Instagram bukan berarti bebas dipakai ulang.
@@ -39,7 +39,7 @@ menjawab 503): [`04-fallback-lite.png`](docs/screenshots/04-fallback-lite.png).
 - **Input:** link YouTube / TikTok / Instagram, upload MP4/MOV (maks 2 GB, bisa dengan `.srt`/`.vtt`), atau Mode Demo 1-klik.
 - **Rekomendasi klip** dengan skor 4 faktor, alasan 1 kalimat, batas klip mengikuti batas kalimat, dan grafik heatmap bila tersedia.
 - **Klip manual** dari rentang waktu atau klik di timeline, dengan pratinjau transkrip.
-- **Smart Crop** (OpenCV): bingkai mengikuti wajah/pembicara yang aktif.
+- **Smart Crop** (OpenCV): bingkai mengikuti wajah yang terdeteksi. Bila wajah tidak terdeteksi, hasilnya bisa meleset (lihat Batasan).
 - **Subtitle** dibakar ke video (7 gaya, zona aman TikTok/Reels/Shorts) plus ekspor `.srt` dan `.ass`.
 - **Render** 9:16, 1:1, 16:9 hingga 1080p; split-screen, latar blur, potong jeda hening, musik latar, watermark.
 - **Render Top 3** sekaligus dengan progres langsung.
@@ -203,8 +203,9 @@ Rincian, bukti, dan masalah yang masih terbuka ada di [`EVAL-10-VIDEO.md`](EVAL-
 - **YouTube bisa memblokir unduhan** (bot-check atau HTTP 403). Pasang Deno, coba lagi nanti, gunakan upload file, atau `cookies.txt` akunmu sendiri di Pengaturan.
 - **Belum ada pilihan bahasa transkrip.** Caption bahasa asli video didahulukan. Cache caption dari versi lama tetap dipakai untuk video yang sudah pernah dianalisis.
 - **Bila Gemini tetap gagal** (mis. HTTP 503) setelah satu kali coba ulang, klip dinilai mode LITE dan halaman project menampilkan peringatan.
-- **Di mode LITE, promo atau penutup video bisa jadi klip teratas.** Mode FULL menilai iklan/promosi kanal dengan skor rendah.
+- **Di mode LITE, promo atau penutup video bisa jadi klip teratas.** Mode FULL diminta menilai iklan/promosi kanal dengan skor rendah; ini baru dibuktikan pada satu video berita.
 - **Smart Crop bisa meleset** bila wajah tidak terdeteksi (mis. pembicara bertopi dan menghadap serong). Periksa hasilnya, atau matikan Smart Crop di editor.
+- **Render yang terbukti** baru 9:16, 1080p, subtitle gaya bold, Smart Crop aktif (3 klip, Windows). Format 1:1 dan 16:9, gaya subtitle lain, split-screen, musik, dan Render Top 3 tidak diuji pada uji video nyata.
 - **Belum diverifikasi pada rilis ini:** TikTok dan Instagram, faster-whisper, Docker, Linux/macOS.
 - **Satu pengguna, tanpa login.** Dirancang untuk dijalankan lokal, bukan sebagai layanan publik.
 - **Masih terbuka:** duplikasi kode di jalur analisis, upload besar ditulis sinkron, dan endpoint `/api/render-nle` yang tidak dipakai UI.
