@@ -1198,15 +1198,43 @@ def cv2_available():
         return False
 
 
+# Model YuNet dibundel di repo (app/models, ikut git & Docker) supaya clone bersih langsung punya deteksi wajah.
+# data/models/ tetap dicari sesudahnya sebagai override lama. Lihat app/models/README.md (sumber, SHA-256, MIT).
+YUNET_MODEL_NAME = "face_detection_yunet_2023mar.onnx"
+YUNET_SCORE_MIN = 0.6
+_YUNET_WARNED: set = set()
+
+
+def _yunet_model_paths():
+    return [Path(__file__).resolve().parent / "models" / YUNET_MODEL_NAME, DATA / "models" / YUNET_MODEL_NAME]
+
+
 def _yunet_detector(cv2, sw, sh_):
-    """Muat OpenCV YuNet ONNX dari data/models/face_detection_yunet_2023mar.onnx."""
-    model = DATA / "models" / "face_detection_yunet_2023mar.onnx"
-    if not model.exists() or not hasattr(cv2, "FaceDetectorYN"):
+    """Muat detektor wajah YuNet (cv2.FaceDetectorYN). Model hilang, rusak, atau OpenCV tanpa FaceDetectorYN
+    -> None, dan Smart Crop jatuh ke rantai cadangan (badan -> gerak -> saliency -> tengah) tanpa error."""
+    if not hasattr(cv2, "FaceDetectorYN"):
+        _warn_once("nofdyn", "[SmartCrop] OpenCV ini tidak punya FaceDetectorYN -> YuNet dilewati")
         return None
-    try:
-        return cv2.FaceDetectorYN.create(str(model), "", (sw, sh_), 0.5, 0.3, 5000)
-    except Exception:
-        return None
+    found = False
+    for model in _yunet_model_paths():
+        if not model.is_file():
+            continue
+        found = True
+        try:
+            return cv2.FaceDetectorYN.create(str(model), "", (int(sw), int(sh_)), YUNET_SCORE_MIN, 0.3, 5000)
+        except Exception as e:  # noqa: BLE001  model rusak/tidak cocok: coba kandidat berikutnya
+            _warn_once(f"bad:{model}", f"[SmartCrop] model YuNet gagal dimuat ({model.name}: "
+                                       f"{str(e).strip()[:120]}) -> rantai cadangan")
+    if not found:
+        _warn_once("missing", f"[SmartCrop] model YuNet tidak ditemukan ({YUNET_MODEL_NAME}) -> rantai cadangan")
+    return None
+
+
+def _warn_once(key, msg):
+    if key not in _YUNET_WARNED:
+        _YUNET_WARNED.add(key)
+        logger.warning(msg)
+        print(msg, flush=True)
 
 
 def _headroom_zoom(cy_norm):
@@ -1297,8 +1325,9 @@ def _smartcrop_detectors(cv2):
 
 
 def _detect_faces(cv2, det, yunet, bgr, gray_eq, sw, sh_):
-    """Wajah [(x, y, w, h)] dalam piksel frame analisis: MediaPipe -> YuNet -> Haar frontal/profile."""
-    faces = []
+    """Wajah dalam piksel frame analisis: MediaPipe -> YuNet -> Haar frontal/profile.
+    Return (faces [(x, y, w, h)], sumber) dengan sumber 'mediapipe' | 'YuNet' | 'Haar' | ''."""
+    faces, src = [], ""
     if det.get("mediapipe") is not None:
         try:
             res = det["mediapipe"].process(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
@@ -1307,14 +1336,18 @@ def _detect_faces(cv2, det, yunet, bgr, gray_eq, sw, sh_):
                 fx, fy, fw, fh = int(bb.xmin * sw), int(bb.ymin * sh_), int(bb.width * sw), int(bb.height * sh_)
                 if fw >= 18 and fh >= 18:
                     faces.append((max(0, fx), max(0, fy), fw, fh))
+            src = "mediapipe" if faces else ""
         except Exception:
             pass
     if not faces and yunet is not None:
         try:
             _, yf = yunet.detect(bgr)
+            # wajah < 4,5% lebar frame (penonton/kerumunan) bukan subjek; rasio sama dengan minSize Haar di bawah
+            min_w = max(14, int(sw * 0.045))
             for f in (yf if yf is not None else []):
-                if int(f[2]) >= 18 and int(f[3]) >= 18:
-                    faces.append((int(f[0]), int(f[1]), int(f[2]), int(f[3])))
+                if int(f[2]) >= min_w and int(f[3]) >= min_w and float(f[-1]) >= YUNET_SCORE_MIN:
+                    faces.append((max(0, int(f[0])), max(0, int(f[1])), int(f[2]), int(f[3])))
+            src = "YuNet" if faces else ""
         except Exception:
             pass
     if not faces:
@@ -1326,8 +1359,10 @@ def _detect_faces(cv2, det, yunet, bgr, gray_eq, sw, sh_):
             for fx, fy, fw, fh in det["profile"].detectMultiScale(cv2.flip(gray_eq, 1), 1.12, 3, minSize=min_sz):
                 faces.append((sw - fx - fw, fy, fw, fh))
         faces = _merge_faces(faces)
+        src = "Haar" if faces else ""
     # deteksi palsu di tepi bawah (meja/tablet) dibuang
-    return [f for f in faces if (f[1] + f[3] * 0.36) / sh_ <= 0.72]
+    faces = [f for f in faces if (f[1] + f[3] * 0.36) / sh_ <= 0.72]
+    return faces, (src if faces else "")
 
 
 def _detect_bodies(cv2, det, bgr, gray_eq, sw, sh_):
@@ -1421,9 +1456,34 @@ def _pick_face_cluster(obs, head_mot, n_samples):
     return [(o[0], o[1]) for o in best]
 
 
-def _shot_anchor(faces, bodies, mot_col, sal_col, win):
+def _face_vs_motion(faces_pts, head_mot, face_w, ratio_min=2.0, dist_min=1.0):
+    """Wajah terdeteksi belum tentu pembicara (EVAL-10 R4): pada klip berita, YuNet hanya menemukan wajah
+    pendengar, sedangkan wajah pembicara (berkacamata, mikrofon di depan mulut, menoleh) tidak terdeteksi.
+    Bandingkan kepadatan gerak kepala di kolom wajah terpilih dengan puncak gerak selebar wajah yang sama.
+    Wajah dilewati bila puncak itu >= ratio_min x lebih padat DAN berjarak >= dist_min x lebar wajah (kepala lain).
+    Ambang disetel dari 3 klip uji (berita 2,49x / 1,10; bidikan lain <= 2,09x dengan jarak < 1).
+    Return (pakai_wajah: bool, catatan: str)."""
+    if not faces_pts or head_mot is None or float(np.sum(head_mot)) <= 0 or not face_w or face_w <= 0:
+        return True, ""
+    prof = np.asarray(head_mot, dtype=np.float64)
+    n = prof.size
+
+    def dens(x):
+        a = int(max(0.0, x - face_w / 2.0) * n)
+        b = int(min(1.0, x + face_w / 2.0) * n) + 1
+        return float(prof[a:b].mean()) if b > a else 0.0
+    x_face = float(np.median([p[0] for p in faces_pts]))
+    x_mot, _ = _window_peak(prof, face_w)
+    ratio = dens(x_mot) / max(1e-9, dens(x_face))
+    if ratio < ratio_min or abs(x_mot - x_face) < dist_min * face_w:
+        return True, ""
+    return False, f"wajah di x={x_face:.2f} dilewati: gerak kepala {ratio:.1f}x lebih padat di x={x_mot:.2f}"
+
+
+def _shot_anchor(faces, bodies, mot_col, sal_col, win, face_src=""):
     """Pilih titik crop (x, y, alasan) satu shot dari bukti terkuat yang ada.
-    faces/bodies: [(cx, cy)] ternormalisasi; mot_col/sal_col: profil kolom (boleh None)."""
+    faces/bodies: [(cx, cy)] ternormalisasi; mot_col/sal_col: profil kolom (boleh None).
+    face_src: nama detektor wajah (mis. 'YuNet') supaya log [SmartCrop] mencatat siapa yang menentukan posisi."""
     if faces:
         xs = [p[0] for p in faces]
         ys = [p[1] for p in faces]
@@ -1435,7 +1495,8 @@ def _shot_anchor(faces, bodies, mot_col, sal_col, win):
             win_pts = l_pts if len(l_pts) >= len(r_pts) else r_pts
             ax = _median_no_outliers([p[0] for p in win_pts])
             ay = _median_no_outliers([p[1] for p in win_pts])
-        return ax, max(0.22, min(0.70, ay)), f"wajah ({len(faces)} deteksi)"
+        label = f"wajah {face_src}" if face_src else "wajah"
+        return ax, max(0.22, min(0.70, ay)), f"{label} ({len(faces)} deteksi)"
     if bodies:
         return (_median_no_outliers([p[0] for p in bodies]),
                 max(0.22, min(0.70, _median_no_outliers([p[1] for p in bodies]))),
@@ -1550,9 +1611,10 @@ def face_track_timeline(video_path, start, end, target_ratio=9 / 16):
             if yunet is None:
                 yunet = _yunet_detector(cv2, sw, sh_) or False
             gray_eq = clahe.apply(gray) if clahe is not None else gray
-            faces = _detect_faces(cv2, det, yunet or None, frame, gray_eq, sw, sh_)
+            faces, face_src = _detect_faces(cv2, det, yunet or None, frame, gray_eq, sw, sh_)
             bodies = [] if faces else _detect_bodies(cv2, det, frame, gray_eq, sw, sh_)
             samples[idx] = {
+                "face_src": face_src,
                 "faces": [((x + w / 2.0) / sw, (y + h * 0.36) / sh_, x / sw, (x + w) / sw) for x, y, w, h in faces],
                 "bodies": [((x + w / 2.0) / sw, (y + h * 0.18) / sh_) for x, y, w, h in bodies],
                 "sal": _saliency_columns(cv2, gray),
@@ -1576,9 +1638,9 @@ def face_track_timeline(video_path, start, end, target_ratio=9 / 16):
             shots.append([a, b])
 
         win = min(1.0, float(target_ratio) * sh_ / max(1, sw)) if sw else 0.3164
-        segs, duo_votes, total, all_x = [], 0, 0, []
+        segs, duo_votes, total = [], 0, 0
         for a, b in shots:
-            face_obs, body_pts = [], []
+            face_obs, body_pts, srcs = [], [], {}
             mot = np.sum(motcols[a + 1:b], axis=0) if b - a > 1 else None
             sal_sum, n_smp = None, 0
             for i in range(a, b):
@@ -1592,13 +1654,23 @@ def face_track_timeline(video_path, start, end, target_ratio=9 / 16):
                     pair = sorted(fl, key=lambda f: f[3] - f[2], reverse=True)[:2]
                     if abs(pair[0][0] - pair[1][0]) > 0.20:
                         duo_votes += 1
-                all_x.extend(f[0] for f in sorted(fl, key=lambda f: f[3] - f[2], reverse=True)[:2])
                 face_obs.extend(fl)
+                if fl and smp.get("face_src"):
+                    srcs[smp["face_src"]] = srcs.get(smp["face_src"], 0) + len(fl)
                 body_pts.extend(smp["bodies"])
                 sal_sum = smp["sal"] if sal_sum is None else sal_sum + smp["sal"]
             # pembicara aktif = orang (kelompok wajah) dengan gerak kepala terbanyak sepanjang shot
             faces_pts = _pick_face_cluster(face_obs, None if mot is None else mot[0], n_smp)
-            ax, ay, why = _shot_anchor(faces_pts, body_pts, mot, sal_sum, win)
+            face_src = max(srcs, key=srcs.get) if srcs else ""
+            chosen_x = {p[0] for p in faces_pts}
+            widths = [o[3] - o[2] for o in face_obs if o[0] in chosen_x]
+            face_w = float(np.median(widths)) if widths else 0.0
+            use_face, note = _face_vs_motion(faces_pts, None if mot is None else mot[0], face_w)
+            if not use_face:
+                faces_pts = []
+            ax, ay, why = _shot_anchor(faces_pts, body_pts, mot, sal_sum, win, face_src)
+            if note:
+                why = f"{why}; {face_src or 'wajah'} {note}"
             ax = max(0.0, min(1.0, float(ax)))
             ay = max(0.0, min(1.0, float(ay)))
             zoom = _headroom_zoom(ay) if why.startswith(("wajah", "badan")) else 1.0
@@ -1622,16 +1694,20 @@ def face_track_timeline(video_path, start, end, target_ratio=9 / 16):
         print(f"[SmartCrop] OpenCV {getattr(cv2, '__version__', '?')} detektor={det_names or 'tidak ada'} "
               f"frame={n} cut={len(cut_idx)} shot={len(shots)} segmen={len(merged)}", flush=True)
         if not det_names:
-            print("[SmartCrop] tidak ada detektor wajah/badan di OpenCV ini (OpenCV 5 tanpa Haar/HOG, "
-                  "model YuNet belum ada) -> posisi dari gerak/saliency", flush=True)
+            print("[SmartCrop] tidak ada detektor wajah/badan (OpenCV 5 tanpa Haar/HOG dan model YuNet tidak "
+                  "termuat) -> posisi dari gerak/saliency", flush=True)
+        n_yunet = sum(1 for sg in merged if sg[5].startswith("wajah YuNet"))
+        if yunet:
+            print(f"[SmartCrop] YuNet menentukan posisi di {n_yunet}/{len(merged)} segmen", flush=True)
         for sg in merged:
             print(f"[SmartCrop]   {sg[0]:6.2f}-{sg[1]:6.2f}s x={sg[2]:.3f} y={sg[3]:.3f} zoom={sg[4]:.2f} "
                   f"alasan={sg[5]}", flush=True)
 
         timeline = [(sg[1], sg[2], sg[3], sg[4]) for sg in merged]
-        duo = (duo_votes >= max(2, total // 3)) or (
-            sum(1 for x in all_x if x < 0.42) >= 2 and sum(1 for x in all_x if x > 0.58) >= 2
-        )
+        # duo hanya dari frame yang benar-benar berisi 2 wajah berjauhan (EVAL-10 R4). Aturan lama "kapan saja ada
+        # wajah di kiri & kanan" ikut terpicu foto di slide TED begitu YuNet aktif, padahal pembicaranya satu.
+        duo = duo_votes >= max(2, total // 3)
+        print(f"[SmartCrop] duo={duo} (sampel 2 wajah berjauhan {duo_votes}/{total})", flush=True)
         return timeline, duo
     except Exception:
         logger.warning("Smart crop gagal, video di-crop ke tengah", exc_info=True)
